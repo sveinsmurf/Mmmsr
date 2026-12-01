@@ -14,15 +14,24 @@ First test on .104:
 
 1. Follow /playground/test1/README.md
 
-### Current status (2026-11-19)
+### Current status (2026-12-01)
 
-A working two-node COLO pair now runs the FerrumC server in a guest VM:
+A working two-node COLO pair runs the FerrumC server (1.21.8, protocol
+772) in a guest VM:
 
 - `.104` is the primary QEMU host, `.105` the secondary, over the direct link.
 - The guest is reachable at `192.168.35.110` (Minecraft `25565`, dashboard `9000`).
 - COLO's checkpoint interval is set to 500 ms. QEMU's 20 s default is longer than
   Minecraft's client timeout, so a reachable server would still look "offline";
   the tools set 500 ms automatically.
+- **Hardware upgrade (2026-12-01):** both workers now boot and store the COLO
+  images on **80 GB enterprise SATA SSDs with power-loss protection**
+  (`VK0080GEYJN`), replacing the original 320 GB HDDs. This removed the
+  dominant COLO bottleneck: guest fsync latency under COLO dropped from
+  443–721 ms to **4.7–6.2 ms** (~100×), random-write IOPS went from ~1–2 to
+  **110–160**, and FerrumC world generation went from 9m 39s to **7.9 s**.
+  Before the upgrade the Minecraft client could not complete login under
+  COLO; that blocker is gone.
 - **Automatic failover works in both directions** via `tools/colo-watchdog.py`
   (one instance per host): pulling the power on either box keeps the guest
   reachable in roughly 0.3 s. See `tools/README.md` for details. A healthy COLO
@@ -34,11 +43,30 @@ A working two-node COLO pair now runs the FerrumC server in a guest VM:
   is resynced and re-COLOed as the new secondary. The guest is never rebooted;
   it is frozen only for the ~5 s COLO RAM transfer. Pulling power on the
   re-formed pair works too. See `tools/README.md` for details.
+- **Durability validated (2026-11-23):** 8 failover/rejoin cycles under write
+  load (rebooting the primary, the secondary, both in sequence, and during a
+  FerrumC chunk-generation burst) all passed: no acknowledged writes lost, no
+  ext4 errors, guest never rebooted, and `fsck.ext4` was clean on **both**
+  hosts' images afterwards. See
+  `playground/colo-test/RESULTS-2026-11-23.md`.
 
-Known issue: after a long COLO pause the guest's FerrumC process can stop
-answering Minecraft logins even though the VM, its TCP stack and the dashboard
-are healthy. Restarting `ferrumc.service` inside the guest clears it. The guest
-SSH server is not enabled in the seed, so this currently needs the QEMU console.
+The guest uses **ext4** (not btrfs — COLO replication corrupted btrfs roots
+twice). Guest SSH is enabled with key auth and a LAN-only password documented
+in `playground/colo-test/REBUILD-2026-11-23.md`.
+
+### Remaining / roadmap
+
+1. **Phase 4 client-connected failover test** — a real Minecraft client
+   (Prism Launcher, 1.21.8) connected while failover/rejoin cycles run.
+   The disk-I/O blocker is resolved; this is the next step. Measure whether
+   the client stays connected, how long it freezes, and whether it must
+   reconnect.
+2. **PXE/iPXE boot server** on the i5-9500 system to (re)install the mini
+   PCs centrally — useful now that the disks were swapped.
+3. **Fleet expansion** — the other three mini-PCs could serve as control
+   node, test clients, or a second COLO pair.
+4. **Longer soak test** — leave the pair running for days with periodic
+   failovers to catch slow drift (clock, memory, journal growth).
 
 Control: `tools/colo.py {setup,start,status,failover,resume-replication,cleanup}`.
 Watch it live: `python3 tools/colo.py deploy-agent` installs a tiny HTTP state
@@ -69,7 +97,7 @@ The primary pc will proably also need a backup as that would be a single point o
 My setup includes 5 Mini-PC's with these specs:
 
 - CPU: Intel Core i5-3470T 2c/4t
-- HDD: 300GB WD3200BEKT SATA
+- SSD (`.104`/`.105` upgraded): 80GB (74.5 GiB) enterprise SATA SSD (`VK0080GEYJN`) (originally 300GB WD3200BEKT SATA HDD)
 - RAM: 7.6GiB
 - NIC: 1Gbe
 
