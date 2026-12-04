@@ -30,8 +30,8 @@ PRIMARY_HOST = "server@192.168.35.104"
 SECONDARY_HOST = "server@192.168.35.105"
 PRIMARY_IP = "192.168.35.104"
 SECONDARY_IP = "192.168.35.105"
-PRIMARY_DIRECT_IP = "10.0.0.2"
-SECONDARY_DIRECT_IP = "10.0.0.1"
+PRIMARY_DIRECT_IP = "10.0.0.1"
+SECONDARY_DIRECT_IP = "10.0.0.2"
 
 PRIMARY_DIR = "/mnt/vms/colo-primary"
 SECONDARY_DIR = "/mnt/vms/colo-secondary"
@@ -971,6 +971,7 @@ def prepare_returning_disks(survivor, returner):
         "sort -u -o ~/.ssh/known_hosts ~/.ssh/known_hosts",
     )
     remote(survivor.ssh_host,
+           f"mkdir -p '{returner.directory}' && "
            f"scp -q -o BatchMode=yes '{survivor.directory}/seed.iso' "
            f"server@{returner.direct_ip}:'{returner.directory}/seed.iso'")
     script = f"""
