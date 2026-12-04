@@ -130,9 +130,9 @@ Flip that back to `true` if players must be authenticated.
 Copy both into the guest:
 
 ```sh
-ssh svein@192.168.35.110 'mkdir -p ~/pumpkin'
-scp pumpkin-X64-Linux svein@192.168.35.110:pumpkin/pumpkin
-scp server/configs/pumpkin.toml svein@192.168.35.110:pumpkin/pumpkin.toml
+ssh svein@192.168.35.110 'mkdir -p ~/pumpkin-server'
+scp pumpkin-X64-Linux svein@192.168.35.110:pumpkin-server/pumpkin
+scp server/configs/pumpkin.toml svein@192.168.35.110:pumpkin-server/pumpkin.toml
 ```
 
 A guest provisioned from a fresh `colo.py` seed already has the unit below and
@@ -151,8 +151,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=svein
-WorkingDirectory=/home/svein/pumpkin
-ExecStart=/home/svein/pumpkin/pumpkin
+WorkingDirectory=/home/svein/pumpkin-server
+ExecStart=/home/svein/pumpkin-server/pumpkin
 Restart=always
 RestartSec=2
 
@@ -163,9 +163,9 @@ ssh svein@192.168.35.110 'sudo systemctl daemon-reload && sudo systemctl enable 
 ```
 
 Pumpkin serves Minecraft (Java) on `25565` and has no dashboard. The old FerrumC
-world is not compatible; Pumpkin generates a fresh one in `~/pumpkin/world`. The
-guest is reachable at `192.168.35.110` and keeps that address across COLO
-failover. Start it by hand with
+world is not compatible; Pumpkin generates a fresh one in
+`~/pumpkin-server/world`. The guest is reachable at `192.168.35.110` and keeps
+that address across COLO failover. Start it by hand with
 `ssh 192.168.35.110 'sudo systemctl start pumpkin'`, and watch it with
 `ssh 192.168.35.110 'journalctl -u pumpkin -f'`.
 

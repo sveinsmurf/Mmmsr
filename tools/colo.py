@@ -293,8 +293,8 @@ write_files:
       [Service]
       Type=simple
       User=svein
-      WorkingDirectory=/home/svein/pumpkin
-      ExecStart=/home/svein/pumpkin/pumpkin
+      WorkingDirectory=/home/svein/pumpkin-server
+      ExecStart=/home/svein/pumpkin-server/pumpkin
       Restart=always
       RestartSec=2
 
@@ -306,7 +306,7 @@ runcmd:
   - [systemctl, enable, --now, sshd]
   # Intended for private LAN access only. Do not expose this guest to the internet.
   - [sh, -c, "echo 'svein:123454321' | chpasswd"]
-  - [sh, -c, 'if [ -x /home/svein/pumpkin/pumpkin ]; then systemctl enable --now pumpkin.service; fi']
+  - [sh, -c, 'if [ -x /home/svein/pumpkin-server/pumpkin ]; then systemctl enable --now pumpkin.service; fi']
 """
     network_config = f"""version: 2
 ethernets:

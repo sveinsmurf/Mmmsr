@@ -14,16 +14,20 @@ First test on .104:
 
 1. Follow /playground/test1/README.md
 
-### Current status (2026-12-01)
+### Current status (2026-12-04)
 
 A working two-node COLO pair runs a Minecraft server in a guest VM. The server
-was FerrumC (1.21.8, protocol 772) while the pair was being proven out, and is
-now **Pumpkin 0.2.2+26.3-26.60** (protocol 777) now that FerrumC has reached a
-working state. Measurements below that mention FerrumC were taken with FerrumC;
-they have not been repeated with Pumpkin yet.
+is now **Pumpkin 0.2.2+26.3-26.60** (protocol 777), configured from
+`server/configs/pumpkin.toml` and running as `pumpkin.service`; FerrumC is
+disabled. Pumpkin has not yet been re-measured under COLO. Measurements below
+that mention FerrumC were taken with FerrumC.
 
 - `.104` is the primary QEMU host, `.105` the secondary, over the direct link.
 - The guest is reachable at `192.168.35.110` (Minecraft `25565`).
+- The guest installs Pumpkin into `/home/svein/pumpkin-server`; fresh
+  `colo.py` builds provision a `pumpkin.service` that starts only after the
+  binary is copied in. Older already-provisioned guests must be switched
+  manually (see "Guest server (Pumpkin)" in `tools/README.md`).
 - COLO's checkpoint interval is set to 500 ms. QEMU's 20 s default is longer than
   Minecraft's client timeout, so a reachable server would still look "offline";
   the tools set 500 ms automatically.
@@ -109,8 +113,8 @@ So they have usb to gigabit ethernet nics that connect correctly to the switch.
 
 ### For server:
 
-Test these server options (FerrumC reached a working state and the lab has
-moved to Pumpkin; see "Guest server (Pumpkin)" in `tools/README.md`):
+Test these server options (the lab has moved to Pumpkin; see
+"Guest server (Pumpkin)" in `tools/README.md`):
 
 1. https://github.com/ferrumc-rs/ferrumc/
     1. Is a rust-based low resource usage limited minecraft server
@@ -125,9 +129,10 @@ moved to Pumpkin; see "Guest server (Pumpkin)" in `tools/README.md`):
     1. Another rust-based low resource usage minecraft server
     2. Great for the same reasons as FerrumC but more complete as a server
     3. Might have too many features compared to FerrumC
-    4. **Now the guest server** (0.2.2+26.3-26.60, `pumpkin-X64-Linux`). Not yet
-       re-measured under COLO: world generation time, dirty-page rate and
-       client-connected failover still need a run.
+    4. **The active guest server** (0.2.2+26.3-26.60, `pumpkin-X64-Linux`,
+       `/home/svein/pumpkin-server`). Not yet re-measured under COLO: world
+       generation time, dirty-page rate and client-connected failover still
+       need a run.
 4. https://github.com/PaperMC/Paper.git
     1. If all-else fails, theres always paper
 
