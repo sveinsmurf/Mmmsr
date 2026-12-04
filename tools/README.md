@@ -4,7 +4,7 @@
 
 - `192.168.35.104` is the primary QEMU host and uses `tap2` on `br0`.
 - `192.168.35.105` is the secondary QEMU host and uses `tap0` on `br0`.
-- `10.0.0.2` and `10.0.0.1` are the direct-link addresses used by COLO replication.
+- `10.0.0.1` and `10.0.0.2` are the direct-link addresses used by COLO replication.
 - The guest uses `192.168.35.110` and MAC `52:54:00:12:34:56`.
 
 Those are the original roles. After a failover the live pair can be reversed;
@@ -342,6 +342,6 @@ boot. The watchdogs need `CAP_NET_RAW` (gratuitous ARP) and `CAP_NET_ADMIN`
 (`ss -K` socket reset):
 
 - `.104`: `colo-watchdog.service` (`--role auto --peer-lan 192.168.35.105
-  --peer-direct 10.0.0.1 --local-qmp 4444`) and `colo-rejoin.service`.
+  --peer-direct 10.0.0.2 --local-qmp 4444`) and `colo-rejoin.service`.
 - `.105`: `colo-watchdog.service` (`--role auto --peer-lan 192.168.35.104
-  --peer-direct 10.0.0.2 --local-qmp 4445`).
+  --peer-direct 10.0.0.1 --local-qmp 4445`).

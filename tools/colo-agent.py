@@ -12,7 +12,7 @@ Endpoints:
 
 Run it as a systemd service; `tools/colo.py deploy-agent` installs it on both
 hosts and enables it at boot. The agent is read-only: it only asks QMP
-`query-migrate` and `query-status`, and reads the QEMU pid with pgrep.
+`query-migrate`, `query-colo-status` and `query-status`, and reads the QEMU pid with pgrep.
 """
 
 import argparse
@@ -67,6 +67,54 @@ def qmp_call(port, command, timeout=0.8):
             pass
 
 
+def qmp_multi(port, commands, timeout=1.5):
+    """Run several QMP commands over ONE connection within a total time budget.
+
+    Returns {command: result-or-None}. A command that errors or times out is
+    None, and the commands that did answer are still returned, so a busy QEMU
+    (typically mid-sync) gives a partial answer instead of looking dead.
+    """
+    results = {command: None for command in commands}
+    deadline = time.monotonic() + timeout
+    try:
+        sock = socket.create_connection(("127.0.0.1", port), timeout=min(timeout, 0.8))
+    except OSError:
+        return results
+    try:
+        stream = sock.makefile("rb")
+
+        def read_message():
+            sock.settimeout(max(0.05, deadline - time.monotonic()))
+            line = stream.readline()
+            if not line:
+                raise EOFError
+            return json.loads(line)
+
+        read_message()  # greeting
+        sock.sendall(b'{"execute": "qmp_capabilities"}\n')
+        while True:
+            message = read_message()
+            if "return" in message or "error" in message:
+                break
+        for command in commands:
+            sock.sendall(json.dumps({"execute": command}).encode() + b"\n")
+            while True:
+                message = read_message()
+                if "event" in message:
+                    continue
+                if "return" in message:
+                    results[command] = message["return"]
+                break
+    except (OSError, ValueError, EOFError):
+        pass
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+    return results
+
+
 def find_pid(qmp_port):
     """Return the QEMU pid whose QMP port matches, or None."""
     try:
@@ -99,17 +147,28 @@ class Agent:
         with self.lock:
             if self.cached is not None and now - self.cached_at < CACHE_SECONDS:
                 return self.cached
-        migrate = qmp_call(self.qmp_port, "query-migrate")
-        colo = qmp_call(self.qmp_port, "query-colo-status")
-        status = qmp_call(self.qmp_port, "query-status")
+        results = qmp_multi(self.qmp_port,
+                            ["query-migrate", "query-colo-status", "query-status"])
+        migrate = results["query-migrate"]
+        colo = results["query-colo-status"]
+        status = results["query-status"]
         pid = find_pid(self.qmp_port)
+        qmp_ok = migrate is not None or status is not None
+        ram = (migrate or {}).get("ram") or {}
         data = {
             "host": self.name,
             "ok": True,
-            "qemu": migrate is not None or status is not None,
+            # A live process with a silent QMP socket is a busy QEMU (usually
+            # mid-sync), not a stopped one: only call it absent with no pid AND
+            # no QMP answer.
+            "qemu": pid is not None or qmp_ok,
+            "qmp_ok": qmp_ok,
             "pid": pid,
             "migrate": (migrate or {}).get("status"),
             "colo": (colo or {}).get("mode"),
+            "vm_status": (status or {}).get("status"),
+            "ram_total": ram.get("total"),
+            "ram_transferred": ram.get("transferred"),
             "has_socket": bool(migrate and "socket-address" in migrate),
             "running": bool(status and status.get("running")),
             "ts": time.time(),

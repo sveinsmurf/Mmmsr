@@ -2,12 +2,21 @@
 """Live COLO monitor: an animated scene of the pair and the guest.
 
 The guest (192.168.35.110) is a square floating in space. Whichever host is
-currently primary holds it. When that host dies it dims and falls asleep and the
-square drifts over to the other host, which catches it.
+currently serving it holds the square. Each host pod shows one unambiguous
+state, so "what is that node doing" never needs guessing:
+
+    PRIMARY / SECONDARY   healthy COLO pair
+    SERVING ALONE         guest runs here with no replica
+    SYNCING               QEMU alive, being (re)joined to the pair  (not asleep)
+    QMP BUSY              QEMU process alive but not answering QMP  (usually mid-sync)
+    STOPPED               host is up, QEMU is not running           (asleep, zzz)
+    OFFLINE               host does not answer at all               (dark, dashed)
+    NO AGENT              host pings, but agent and ssh both fail
+    FAILED / UNKNOWN      migration failed / guest paused for an unclear reason
 
 The monitor polls the two hosts' state agents over HTTP (see colo-agent.py and
-`tools/colo.py deploy-agent`), so it never needs SSH and a dead host cannot stall
-the page.
+`tools/colo.py deploy-agent`), so it never needs SSH on the happy path and a
+dead host cannot stall the page.
 
     tools/colo-monitor.py [--port 8080] [--interval 1.0] [--bind 0.0.0.0]
 
@@ -17,12 +26,12 @@ http://<tailscale-ip>:8080/ since it binds all interfaces by default.
 
 import argparse
 import errno
+import http.client
 import json
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -34,8 +43,15 @@ HOSTS = {
 }
 GUEST_IP = "192.168.35.110"
 GUEST_PORTS = (25565, 9000)
-DOWN_ROLES = {"down", "asleep"}
-SERVING_ROLES = {"primary", "standalone"}
+
+SERVING = {"primary", "standalone"}
+# Hosts that are not taking part in the pair at all.
+DEAD = {"offline", "noagent", "stopped", "failed"}
+# QEMU migration states that mean "a sync is in flight".
+IN_FLIGHT = {"setup", "active", "postcopy-active", "pre-switchover", "device",
+             "wait-unplug", "inmigrate", "postmigrate"}
+# After a host becomes the lone server, call it a "failover" for this long.
+FAILOVER_WINDOW = 20.0
 
 PAGE = r"""<!doctype html>
 <html lang="en">
@@ -53,6 +69,7 @@ PAGE = r"""<!doctype html>
     --ok: #35d07f;
     --warn: #f0b429;
     --bad: #ef4a5a;
+    --busy: #22d3ee;
     --accent: #6ea8fe;
   }
   * { box-sizing: border-box; }
@@ -81,9 +98,12 @@ PAGE = r"""<!doctype html>
   .dot.ok { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
   .dot.warn { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
   .dot.bad { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+  .dot.busy { background: var(--busy); box-shadow: 0 0 10px var(--busy);
+              animation: throb 1s ease-in-out infinite; }
+  @keyframes throb { 50% { opacity: .35; } }
   .bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
   .log {
-    pointer-events: auto; max-width: 460px; max-height: 22vh; overflow: hidden;
+    pointer-events: auto; max-width: 460px; max-height: 18vh; overflow: hidden;
     border: 1px solid var(--line); border-radius: 10px;
     background: rgba(17, 24, 39, .78); padding: 10px 12px;
     font-size: 11.5px; line-height: 1.7; backdrop-filter: blur(6px);
@@ -91,7 +111,14 @@ PAGE = r"""<!doctype html>
   .log div { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .log div:first-child { color: var(--fg); }
   .log time { color: #4d5b70; }
+  .log b { font-weight: 600; }
   .foot { color: var(--dim); font-size: 11px; letter-spacing: .08em; text-align: right; }
+  .legend {
+    display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px;
+    margin-bottom: 8px; font-size: 10.5px; letter-spacing: .06em;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 </style>
 </head>
 <body>
@@ -103,7 +130,7 @@ PAGE = r"""<!doctype html>
   </div>
   <div class="bottom">
     <div class="log" id="log"></div>
-    <div class="foot" id="foot"></div>
+    <div class="foot"><div class="legend" id="legend"></div><div id="foot"></div></div>
   </div>
 </div>
 <script>
@@ -121,49 +148,69 @@ const dotEl = document.getElementById('dot');
 const pairEl = document.getElementById('pair');
 const logEl = document.getElementById('log');
 const footEl = document.getElementById('foot');
+const legendEl = document.getElementById('legend');
 
 const NODES = {
   '104': { label: '104', host: 'ezlab.min4' },
   '105': { label: '105', host: 'ezlab.min5' },
 };
+const KEYS = ['104', '105'];
 
 const state = {
   pair: 'connecting',
   hosts: {},
   guest: { up: false, ping: null, ports: {} },
   role: null,          // '104' | '105' | null  -- who is holding the square
-  asleep: {},          // key -> true while it is dimmed
   updated: 0,
+  receivedAt: 0,       // performance.now() of the last snapshot
 };
 
-// ---- animation state -------------------------------------------------------
 const anim = {
   t: 0,
   square: { x: 0, y: 0, vx: 0, vy: 0, glow: 0 },
   targets: {},
-  sleeping: {},
   history: [],
+  last: {},            // key -> last state seen, for the log
 };
 
-const COLORS = {
-  '104': '#6ea8fe',
-  '105': '#c084fc',
+// Per-host identity colour (outline of a healthy pod).
+const COLORS = { '104': '#6ea8fe', '105': '#c084fc' };
+
+// One entry per node state. `look` decides how the pod is drawn:
+//   awake  normal pod, bobbing           busy   spinner ring + progress bar
+//   asleep dimmed, zzz (host up, QEMU off)   dead   dark, dashed, crossed out
+//   alert  red pulsing border
+const STATES = {
+  primary:    { label: 'PRIMARY',       color: '#6ee7a8', look: 'awake', hint: 'serving the guest, replicating to peer' },
+  secondary:  { label: 'SECONDARY',     color: '#6ea8fe', look: 'awake', hint: 'replica, paused by design' },
+  standalone: { label: 'SERVING ALONE', color: '#f0b429', look: 'awake', hint: 'serving the guest, no replica' },
+  joining:    { label: 'SYNCING',       color: '#22d3ee', look: 'busy',  hint: 'QEMU alive, being rejoined to the pair' },
+  busy:       { label: 'QMP BUSY',      color: '#22d3ee', look: 'busy',  hint: 'QEMU alive but not answering QMP' },
+  stopped:    { label: 'STOPPED',       color: '#94a3b8', look: 'asleep', hint: 'host is up, QEMU is not running' },
+  offline:    { label: 'OFFLINE',       color: '#ef4a5a', look: 'dead',  hint: 'host does not answer' },
+  noagent:    { label: 'NO AGENT',      color: '#f0b429', look: 'dead',  hint: 'host pings, agent and ssh do not answer' },
+  failed:     { label: 'FAILED',        color: '#ef4a5a', look: 'alert', hint: 'migration failed, guest not running' },
+  unknown:    { label: 'UNKNOWN',       color: '#94a3b8', look: 'awake', hint: 'guest not running, reason unclear' },
+  connecting: { label: '...',           color: '#94a3b8', look: 'awake', hint: '' },
 };
 
-// Colour for a role badge. Kept next to COLORS so drawNode can use it.
-const ROLE_COLOR = {
-  primary: '#6ee7a8',
-  secondary: '#6ea8fe',
-  standalone: '#f0b429',
-  down: '#ef4a5a',
-  asleep: '#ef4a5a',
-  'no agent': '#ef4a5a',
-  unreachable: '#ef4a5a',
-  unknown: '#94a3b8',
-};
+function nodeState(info) {
+  if (!info) return 'connecting';
+  const s = info.state || info.role;
+  return STATES[s] ? s : 'unknown';
+}
+function def(key) { return STATES[nodeState(state.hosts[key])]; }
 
-function roleColor(role) {
-  return ROLE_COLOR[role] || '#94a3b8';
+function nodeAge(info) {
+  if (!info || info.age == null) return null;
+  return info.age + (performance.now() - state.receivedAt) / 1000;
+}
+function fmtAge(sec) {
+  if (sec == null) return '';
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + 's';
+  if (sec < 3600) return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+  return Math.floor(sec / 3600) + 'h ' + Math.floor((sec % 3600) / 60) + 'm';
 }
 
 function resize() {
@@ -179,6 +226,7 @@ resize();
 
 const NODE_BASE = 92;   // pod size in design units
 const NODE_SCALE = 4;   // how much bigger than the original design
+const TEXT_BELOW = 92;  // px under the pod reserved for status text
 
 function nodeSize() {
   // 4x the original pod, but never so wide that the pair leaves the screen.
@@ -189,7 +237,10 @@ function nodePositions() {
   const w = innerWidth, h = innerHeight;
   const size = nodeSize();
   const pad = Math.max(size / 2 + 28, Math.min(w * 0.18, 220));
-  const y = Math.max(size / 2 + 90, Math.min(h * 0.56, h - size / 2 - 130));
+  // Leave room under the pods for the status text and above the log box.
+  const minY = size / 2 + 110;
+  const maxY = h - size / 2 - TEXT_BELOW - (h * 0.18 + 20);
+  const y = Math.max(minY, Math.min(h * 0.5, maxY));
   return {
     '104': { x: pad, y },
     '105': { x: w - pad, y },
@@ -211,23 +262,132 @@ function drawStars(t) {
   ctx.restore();
 }
 
+// What is flowing between the two pods?
+function linkMode() {
+  const a = nodeState(state.hosts['104']);
+  const b = nodeState(state.hosts['105']);
+  if (a === 'connecting' || b === 'connecting') return null;
+  if (a === 'primary' && b === 'secondary') return { mode: 'sync', from: '104' };
+  if (b === 'primary' && a === 'secondary') return { mode: 'sync', from: '105' };
+  const serve = (s) => s === 'primary' || s === 'standalone';
+  const joinish = (s) => s === 'joining' || s === 'busy' || s === 'secondary';
+  if (serve(a) && joinish(b)) return { mode: 'join', from: '104' };
+  if (serve(b) && joinish(a)) return { mode: 'join', from: '105' };
+  return { mode: 'broken' };
+}
+
+function drawLink(positions, t) {
+  const link = linkMode();
+  if (!link) return;
+  const real = nodeSize();
+  const y = positions['104'].y;
+  const x1 = positions['104'].x + real / 2 + 14;
+  const x2 = positions['105'].x - real / 2 - 14;
+  if (x2 - x1 < 60) return;
+  const mid = (x1 + x2) / 2;
+  const dirPos = (p) => (link.from === '104' ? x1 + (x2 - x1) * p : x2 - (x2 - x1) * p);
+
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.textAlign = 'center';
+  ctx.font = '600 11px ui-monospace, Menlo, Consolas, monospace';
+
+  if (link.mode === 'sync') {
+    ctx.strokeStyle = 'rgba(110,231,168,0.22)';
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+    // A slow heartbeat: one checkpoint packet at a time.
+    const p = (t * 0.00055) % 1;
+    ctx.fillStyle = 'rgba(110,231,168,0.9)';
+    ctx.shadowColor = '#6ee7a8'; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.arc(dirPos(p), y, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(110,231,168,0.65)';
+    ctx.fillText('COLO REPLICATING', mid, y - 14);
+  } else if (link.mode === 'join') {
+    ctx.strokeStyle = 'rgba(34,211,238,0.35)';
+    ctx.setLineDash([8, 8]);
+    ctx.lineDashOffset = (link.from === '104' ? -1 : 1) * t * 0.04;
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(34,211,238,0.95)';
+    ctx.shadowColor = '#22d3ee'; ctx.shadowBlur = 10;
+    for (let i = 0; i < 6; i++) {
+      const p = ((t * 0.0011) + i / 6) % 1;
+      ctx.globalAlpha = 0.35 + 0.65 * Math.sin(p * Math.PI);
+      ctx.beginPath(); ctx.arc(dirPos(p), y, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(34,211,238,0.85)';
+    ctx.fillText('REJOINING \u00b7 STATE TRANSFER', mid, y - 14);
+  } else {
+    // broken: two short stubs with a gap and a cross in the middle
+    ctx.strokeStyle = 'rgba(239,74,90,0.30)';
+    ctx.setLineDash([3, 8]);
+    const gap = Math.min(70, (x2 - x1) * 0.25);
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(mid - gap, y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(mid + gap, y); ctx.lineTo(x2, y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(mid - 7, y - 7); ctx.lineTo(mid + 7, y + 7);
+    ctx.moveTo(mid + 7, y - 7); ctx.lineTo(mid - 7, y + 7);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(239,74,90,0.65)';
+    ctx.fillText('NO REPLICATION', mid, y - 18);
+  }
+  ctx.restore();
+}
+
 function drawNode(key, pos, info, t) {
-  const asleep = !!anim.sleeping[key];
-  const color = COLORS[key];
+  const st = nodeState(info);
+  const d = STATES[st];
+  const look = d.look;
+  const asleep = look === 'asleep';
+  const dead = look === 'dead';
+  const busy = look === 'busy';
+  const alert = look === 'alert';
+  const dim = asleep || dead;
+
   const size = NODE_BASE;        // design units; scaled up below
   const real = nodeSize();       // actual pixels
   const k = real / size;
   const cx = pos.x, cy = pos.y;
-  const bob = asleep ? 0 : Math.sin(t * 0.0011 + (key === '104' ? 0 : 1.7)) * 4;
+  const seed = key === '104' ? 0 : 1.7;
+  const bob = dim ? 0 : Math.sin(t * 0.0011 + seed) * 4;
+  const identity = COLORS[key];
+  const accent = busy || alert ? d.color : identity;
+  const pulse = 0.5 + 0.5 * Math.sin(t * (busy ? 0.006 : 0.008));
 
   // Halo (real pixels)
   const halo = ctx.createRadialGradient(cx, cy, real * 0.2, cx, cy, real * 1.7);
-  halo.addColorStop(0, asleep ? 'rgba(120,130,150,0.20)' : color + '44');
+  if (dead) halo.addColorStop(0, 'rgba(239,74,90,0.05)');
+  else if (asleep) halo.addColorStop(0, 'rgba(120,130,150,0.18)');
+  else if (busy) halo.addColorStop(0, d.color + (pulse > 0.5 ? '55' : '33'));
+  else if (alert) halo.addColorStop(0, d.color + (pulse > 0.5 ? '55' : '22'));
+  else halo.addColorStop(0, accent + '44');
   halo.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = halo;
   ctx.beginPath();
   ctx.arc(cx, cy, real * 1.7, 0, Math.PI * 2);
   ctx.fill();
+
+  // Spinner ring while syncing (real pixels, outside the pod)
+  if (busy) {
+    const r = real * 0.62;
+    const a = t * 0.004 * (key === '104' ? 1 : -1);
+    ctx.save();
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = d.color;
+    ctx.shadowColor = d.color;
+    ctx.shadowBlur = 14;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(cx, cy + bob, r, a + i * 2.094, a + i * 2.094 + 0.9);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   // Pod body, drawn in design units and scaled to fit.
   ctx.save();
@@ -236,59 +396,111 @@ function drawNode(key, pos, info, t) {
 
   ctx.beginPath();
   ctx.roundRect(-size / 2, -size / 2, size, size, 18);
-  ctx.fillStyle = asleep ? 'rgba(26,32,45,0.75)' : 'rgba(22,30,46,0.9)';
+  ctx.fillStyle = dead ? 'rgba(8,10,16,0.92)'
+                : asleep ? 'rgba(26,32,45,0.75)' : 'rgba(22,30,46,0.9)';
   ctx.fill();
-  ctx.lineWidth = asleep ? 1 : 2;
-  ctx.strokeStyle = asleep ? 'rgba(120,130,150,0.35)' : color;
+
+  ctx.lineWidth = dead ? 1.5 : asleep ? 1 : alert ? 2 + pulse * 1.5 : 2;
+  if (dead) { ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(239,74,90,0.55)'; }
+  else if (asleep) ctx.strokeStyle = 'rgba(120,130,150,0.35)';
+  else ctx.strokeStyle = accent;
   ctx.globalAlpha = asleep ? 0.55 : 1;
   ctx.stroke();
+  ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 
   // Inner screen
+  const sx = -size / 2 + 12, sy = -size / 2 + 12, sw = size - 24, sh = size - 30;
   ctx.beginPath();
-  ctx.roundRect(-size / 2 + 12, -size / 2 + 12, size - 24, size - 30, 10);
-  ctx.fillStyle = asleep ? 'rgba(15,20,30,0.9)' : 'rgba(10,16,28,0.9)';
+  ctx.roundRect(sx, sy, sw, sh, 10);
+  ctx.fillStyle = dead ? 'rgba(4,6,10,0.95)'
+                : asleep ? 'rgba(15,20,30,0.9)' : 'rgba(10,16,28,0.9)';
   ctx.fill();
 
+  if (dead) {
+    // "no signal": a cross over the dark screen
+    ctx.strokeStyle = 'rgba(239,74,90,0.40)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sx + 14, sy + 28); ctx.lineTo(sx + sw - 14, sy + sh - 10);
+    ctx.moveTo(sx + sw - 14, sy + 28); ctx.lineTo(sx + 14, sy + sh - 10);
+    ctx.stroke();
+  } else if (busy) {
+    // Progress bar: real when the host reports it, a sweeping bar otherwise.
+    const bx = sx + 8, bw = sw - 16, by = sy + sh / 2 - 3, bh = 6;
+    ctx.fillStyle = 'rgba(34,211,238,0.15)';
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 3); ctx.fill();
+    ctx.fillStyle = d.color;
+    ctx.beginPath();
+    if (info && info.progress != null) {
+      ctx.roundRect(bx, by, Math.max(4, bw * info.progress), bh, 3);
+    } else {
+      const sweep = (t * 0.0016) % 1;
+      const seg = bw * 0.35;
+      ctx.roundRect(bx + (bw - seg) * Math.abs(Math.sin(sweep * Math.PI)), by, seg, bh, 3);
+    }
+    ctx.fill();
+  }
+
   // LED strip
-  const led = asleep ? 'rgba(120,130,150,0.35)' : color;
-  ctx.fillStyle = led;
+  ctx.fillStyle = dim ? 'rgba(120,130,150,0.35)' : alert ? d.color : accent;
   for (let i = 0; i < 4; i++) {
-    const on = asleep ? false : ((Math.floor(t * 0.004) + i) % 4 === 0);
+    let on = false;
+    if (busy) on = (Math.floor(t * 0.012) + i) % 4 === 0;
+    else if (alert) on = pulse > 0.5;
+    else if (!dim) on = (Math.floor(t * 0.004) + i) % 4 === 0;
     ctx.globalAlpha = on ? 1 : 0.18;
     ctx.fillRect(-size / 2 + 20 + i * 15, size / 2 - 16, 9, 3);
   }
   ctx.globalAlpha = 1;
 
   // Label
-  ctx.fillStyle = asleep ? 'rgba(150,160,178,0.6)' : '#dbe6f7';
-  ctx.font = '600 13px ui-monospace, Menlo, Consolas, monospace';
   ctx.textAlign = 'center';
+  ctx.fillStyle = dim ? 'rgba(150,160,178,0.6)' : '#dbe6f7';
+  ctx.font = '600 13px ui-monospace, Menlo, Consolas, monospace';
   ctx.fillText(key, 0, -size / 2 + 30);
   ctx.font = '10px ui-monospace, Menlo, Consolas, monospace';
-  ctx.fillStyle = asleep ? 'rgba(130,140,158,0.5)' : 'rgba(160,175,196,0.7)';
+  ctx.fillStyle = dim ? 'rgba(130,140,158,0.5)' : 'rgba(160,175,196,0.7)';
   ctx.fillText(NODES[key].host, 0, size / 2 - 26);
 
-  // Status line under the pod
-  ctx.textAlign = 'center';
-  const role = info && info.role ? info.role : 'down';
-  ctx.fillStyle = asleep ? 'rgba(130,140,158,0.55)' : roleColor(role);
-  ctx.font = '600 11px ui-monospace, Menlo, Consolas, monospace';
-  const label = asleep ? 'ASLEEP' : ROLE_LABEL[role] || role.toUpperCase();
-  ctx.fillText(label, 0, size / 2 + 20);
-
-  // Sleeping Zs
+  // Zs only for a host that is up with QEMU off. An unreachable host is not asleep.
   if (asleep) {
     ctx.fillStyle = 'rgba(170,182,205,0.75)';
     ctx.font = '600 15px ui-monospace, Menlo, Consolas, monospace';
     for (let i = 0; i < 3; i++) {
       const phase = ((t * 0.0006) + i * 0.33) % 1;
       ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.9;
-      ctx.fillText('z', size * 0.28 + phase * 34, -size * 0.42 - phase * 46);
+      ctx.fillText('z', size * 0.16 + phase * 26, -size * 0.40 - phase * 34);
     }
     ctx.globalAlpha = 1;
   }
   ctx.restore();
+
+  // Status text under the pod, in real pixels so it stays readable.
+  const base = cy + real / 2 + 34;
+  const maxW = Math.max(160, real * 1.25);
+  ctx.textAlign = 'center';
+
+  let label = d.label;
+  if (busy && info && info.progress != null) label += ' ' + Math.round(info.progress * 100) + '%';
+  ctx.fillStyle = dim ? d.color + 'cc' : d.color;
+  ctx.font = '700 17px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillText(label, cx, base, maxW);
+
+  const detail = (info && info.detail) || d.hint;
+  ctx.fillStyle = 'rgba(160,175,196,0.75)';
+  ctx.font = '12px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillText(detail, cx, base + 22, maxW);
+
+  const age = nodeAge(info);
+  const extra = [];
+  if (age != null && nodeState(info) !== 'connecting') extra.push('for ' + fmtAge(age));
+  if (info && info.via === 'ssh') extra.push('via ssh, no agent');
+  if (extra.length) {
+    ctx.fillStyle = 'rgba(125,139,161,0.7)';
+    ctx.font = '11px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillText(extra.join('  \u00b7  '), cx, base + 40, maxW);
+  }
 }
 
 function drawSquare(t) {
@@ -373,11 +585,12 @@ function loop(t) {
   const positions = nodePositions();
   anim.targets = positions;
 
-  for (const key of ['104', '105']) {
+  drawLink(positions, t);
+  for (const key of KEYS) {
     drawNode(key, positions[key], state.hosts[key], t);
   }
 
-  // Physics: the square is held by the primary, or floats to the new holder.
+  // Physics: the square is held by the serving host, or floats free.
   const holder = state.role;
   let tx, ty;
   if (holder) {
@@ -386,7 +599,7 @@ function loop(t) {
     ty = p.y - nodeSize() / 2 - 40;
   } else {
     tx = w / 2;
-    ty = h * 0.34;
+    ty = h * 0.22;
   }
   const s = anim.square;
   const k = holder ? 0.022 : 0.004;
@@ -406,12 +619,6 @@ function loop(t) {
 requestAnimationFrame(loop);
 
 // ---- UI --------------------------------------------------------------------
-const ROLE_LABEL = {
-  primary: 'PRIMARY', secondary: 'SECONDARY', standalone: 'SERVING',
-  down: 'ASLEEP', asleep: 'ASLEEP', 'no agent': 'NO AGENT',
-  unreachable: 'UNREACHABLE', unknown: 'UNKNOWN',
-};
-
 function log(msg) {
   const row = document.createElement('div');
   const stamp = new Date().toLocaleTimeString();
@@ -420,17 +627,32 @@ function log(msg) {
   while (logEl.children.length > 8) logEl.lastChild.remove();
 }
 
-function setSleeping(hosts) {
-  for (const key of ['104', '105']) {
-    const info = hosts[key];
-    const asleep = !info || info.role === 'down' || info.role === 'asleep' ||
-                   info.role === 'no agent' || info.role === 'unknown';
-    if (anim.sleeping[key] !== asleep) {
-      anim.sleeping[key] = asleep;
-      log('.' + key + (asleep ? ' fell asleep' : ' woke up'));
-    }
+function stateTag(st) {
+  const d = STATES[st] || STATES.unknown;
+  return '<b style="color:' + d.color + '">' + d.label + '</b>';
+}
+
+function trackStates(hosts) {
+  for (const key of KEYS) {
+    const st = nodeState(hosts[key]);
+    const prev = anim.last[key];
+    if (prev === st) continue;
+    anim.last[key] = st;
+    if (prev === undefined) log('.' + key + ' ' + stateTag(st));
+    else log('.' + key + ' ' + stateTag(prev) + ' \u2192 ' + stateTag(st));
   }
 }
+
+function buildLegend() {
+  const order = ['primary', 'secondary', 'standalone', 'joining', 'stopped', 'offline'];
+  legendEl.innerHTML = order.map((s) => {
+    const d = STATES[s];
+    return '<span title="' + d.hint + '"><i style="background:' + d.color + '"></i>' +
+           d.label.toLowerCase() + '</span>';
+  }).join('');
+  legendEl.title = 'stopped = host up, QEMU not running. offline = host does not answer.';
+}
+buildLegend();
 
 function render(next) {
   const previousRole = state.role;
@@ -439,12 +661,12 @@ function render(next) {
   state.guest = next.guest;
   state.role = next.role;
   state.updated = next.updated;
+  state.receivedAt = performance.now();
 
-  setSleeping(next.hosts);
+  trackStates(next.hosts);
 
   pairEl.textContent = next.pair;
-  dotEl.className = 'dot ' + (next.pair === 'COLO pair healthy' ? 'ok'
-    : next.role ? 'warn' : 'bad');
+  dotEl.className = 'dot ' + (next.level || 'warn');
 
   if (previousRole !== next.role) {
     if (next.role) log('110 is held by .' + next.role);
@@ -458,7 +680,7 @@ function render(next) {
     ports ? 'mc+dash' : '',
     g.ping != null ? Math.round(g.ping) + 'ms' : '',
     'updated ' + new Date().toLocaleTimeString(),
-  ].filter(Boolean).join('  ·  ');
+  ].filter(Boolean).join('  \u00b7  ');
 }
 
 async function poll() {
@@ -478,60 +700,165 @@ poll();
 """
 
 
-def role_of(info):
-    """Map an agent snapshot to a scene role."""
+# ---- state classification --------------------------------------------------
+
+def _result(state, detail, progress=None):
+    return {"state": state, "detail": detail, "progress": progress}
+
+
+def _progress(info):
+    """RAM transfer fraction while a migration is in flight, else None."""
+    total = info.get("ram_total")
+    done = info.get("ram_transferred")
+    if info.get("migrate") in IN_FLIGHT and total and done is not None:
+        return max(0.0, min(1.0, done / total))
+    return None
+
+
+def classify(info):
+    """Describe one host from its own snapshot: {state, detail, progress}.
+
+    States are mutually exclusive and each means one thing:
+
+      offline   host does not answer (agent down, no ping)
+      noagent   host pings but neither the agent nor ssh answer
+      stopped   host is up, QEMU is not running
+      busy      QEMU process is alive but QMP is silent (usually mid-sync)
+      joining   QEMU alive and being (re)joined to the pair
+      primary / secondary   COLO roles (query-colo-status is authoritative)
+      standalone   guest running here with no COLO replica
+      failed    migration failed and the guest is not running here
+      unknown   guest not running and nothing explains why
+    """
     if not info or not info.get("ok"):
-        return "no agent"
+        if info and info.get("host_alive"):
+            return _result("noagent", "host pings; agent and ssh do not answer")
+        return _result("offline", "host is not answering")
     if not info.get("qemu"):
-        return "down"
+        return _result("stopped", "host is up, QEMU is not running")
+
     migrate = info.get("migrate")
+    vm = info.get("vm_status")
+    running = bool(info.get("running"))
+
+    # qmp_ok is absent from old agents and from the ssh probe: assume fine.
+    if info.get("qmp_ok") is False:
+        return _result("busy", "QEMU alive, QMP not answering (mid-sync?)")
+
     if migrate == "colo":
         # query-colo-status is authoritative. The socket-address heuristic is
         # wrong for a pair whose primary was originally started as secondary.
         colo = info.get("colo")
-        if colo in ("primary", "secondary"):
-            return colo
-        return "secondary" if info.get("has_socket") else "primary"
+        if colo == "primary":
+            return _result("primary", "serving the guest, replicating to peer")
+        if colo == "secondary":
+            return _result("secondary", "replica, paused by design")
+        if info.get("has_socket"):
+            return _result("secondary", "replica (role inferred from socket)")
+        return _result("primary", "serving (role inferred from socket)")
+
     if migrate in ("failed", "cancelled"):
-        return "down"
-    if info.get("running"):
-        return "standalone"
-    return "unknown"
+        if running:
+            return _result("standalone", "COLO link lost; guest still running here")
+        return _result("failed", "last migration " + migrate + ", guest not running")
+
+    if running:
+        if migrate in IN_FLIGHT:
+            return _result("standalone", "serving, streaming state to peer",
+                           _progress(info))
+        return _result("standalone", "serving the guest, no replica")
+
+    # QEMU is alive and the guest is not running, and this is not COLO.
+    if vm in ("inmigrate", "prelaunch") or migrate in IN_FLIGHT:
+        progress = _progress(info)
+        if migrate in IN_FLIGHT:
+            return _result("joining", "receiving state from peer", progress)
+        return _result("joining", "waiting for peer to start the sync")
+    reason = vm or migrate or "no status"
+    return _result("unknown", "guest not running (" + str(reason) + ")")
 
 
-def pair_name(hosts):
-    role_list = [role_of(hosts.get("104")), role_of(hosts.get("105"))]
-    roles = set(role_list)
-    dead = {"down", "no agent"}
-    serving = {"primary", "standalone"}
-    if roles <= dead:
+def classify_pair(infos):
+    """Classify both hosts, using the peer to resolve what one host cannot."""
+    out = {key: classify(infos.get(key)) for key in HOSTS}
+    keys = list(HOSTS)
+    for key in keys:
+        peer = out[keys[1] if key == keys[0] else keys[0]]
+        info = infos.get(key) or {}
+        # Old agents do not report vm_status. A live QEMU that is not running
+        # while the peer serves the guest is the one being rejoined.
+        if (out[key]["state"] == "unknown" and "vm_status" not in info
+                and peer["state"] in SERVING):
+            out[key] = _result("joining", "waiting to be synced by peer")
+    return out
+
+
+def pair_name(states):
+    s = set(states)
+    if s <= DEAD:
         return "both hosts down"
-    if sum(role in serving for role in role_list) >= 2:
+    if sum(x in SERVING for x in states) >= 2:
         return "split brain"
-    if roles == {"primary", "secondary"}:
+    if s == {"primary", "secondary"}:
         return "COLO pair healthy"
-    if "primary" in roles or "standalone" in roles:
-        if roles & dead:
-            return "failover"
-        if "unknown" in roles or "secondary" in roles:
+    if s & SERVING:
+        if s & {"joining", "secondary", "busy", "unknown"}:
             return "rejoining"
         return "serving alone"
-    if "secondary" in roles:
+    if "secondary" in s:
         # A secondary whose peer is gone is waiting for the promotion to land.
-        if roles & dead:
+        if s & DEAD:
             return "failover"
         return "secondary without primary"
-    if "unknown" in roles:
-        return "rejoining"
+    if s & {"joining", "busy"}:
+        return "starting up"
     return "settling"
 
 
-def fetch_agent(url, timeout):
+PAIR_LEVEL = {
+    "COLO pair healthy": "ok",
+    "rejoining": "busy",
+    "starting up": "busy",
+    "failover": "warn",
+    "serving alone": "warn",
+    "settling": "warn",
+    "secondary without primary": "bad",
+    "split brain": "bad",
+    "both hosts down": "bad",
+}
+
+
+def role_of(info):
+    """Compat shim: the node state for a snapshot."""
+    return classify(info)["state"]
+
+
+# ---- probes ----------------------------------------------------------------
+
+def fetch_agent(url, connect_timeout=1.0, read_timeout=3.5):
+    """GET /state from a host agent. Returns (info, why-not).
+
+    A dead host fails the short connect timeout; a live but busy host gets the
+    longer read timeout, since QMP is slow while a sync is running. `why-not`
+    is "refused" (host is up, nothing listens) or "timeout" (no answer).
+    """
+    parsed = urllib.parse.urlparse(url)
+    conn = http.client.HTTPConnection(parsed.hostname, parsed.port or 80,
+                                      timeout=connect_timeout)
     try:
-        with urllib.request.urlopen(url + "/state", timeout=timeout) as response:
-            return json.loads(response.read().decode())
-    except (urllib.error.URLError, OSError, ValueError, TimeoutError):
-        return None
+        conn.connect()
+        conn.sock.settimeout(read_timeout)
+        conn.request("GET", "/state")
+        response = conn.getresponse()
+        if response.status != 200:
+            return None, "error"
+        return json.loads(response.read().decode()), None
+    except ConnectionRefusedError:
+        return None, "refused"
+    except (OSError, ValueError, http.client.HTTPException):
+        return None, "timeout"
+    finally:
+        conn.close()
 
 
 SSH_PROBE = r'''
@@ -564,6 +891,7 @@ def qmp(cmd):
         except Exception: pass
 mig = qmp("query-migrate")
 st = qmp("query-status")
+col = qmp("query-colo-status")
 pid = None
 try:
     out = subprocess.run(["pgrep", "-af", "qemu-system-x86_64"],
@@ -574,9 +902,14 @@ try:
             pid = int(line.split()[0]); break
 except Exception:
     pass
+qmp_ok = mig is not None or st is not None
+ram = (mig or {}).get("ram") or {}
 print(json.dumps({
-    "ok": True, "qemu": mig is not None or st is not None, "pid": pid,
+    "ok": True, "qemu": pid is not None or qmp_ok, "qmp_ok": qmp_ok, "pid": pid,
     "migrate": (mig or {}).get("status"),
+    "colo": (col or {}).get("mode"),
+    "vm_status": (st or {}).get("status"),
+    "ram_total": ram.get("total"), "ram_transferred": ram.get("transferred"),
     "has_socket": bool(mig and "socket-address" in mig),
     "running": bool(st and st.get("running")),
 }))
@@ -636,7 +969,8 @@ class Monitor:
     def __init__(self, interval):
         self.interval = interval
         self.lock = threading.Lock()
-        self.snapshot = {"pair": "connecting", "hosts": {}, "role": None,
+        self.snapshot = {"pair": "connecting", "level": "warn", "hosts": {},
+                         "role": None,
                          "guest": {"up": False, "ping": None, "ports": {}},
                          "updated": 0}
         self.pool = ThreadPoolExecutor(max_workers=4)
@@ -645,6 +979,9 @@ class Monitor:
         # "port down" while the server is actually healthy.
         self.guest_pool = ThreadPoolExecutor(max_workers=2)
         self.thread = threading.Thread(target=self._run, daemon=True)
+        self.since = {}            # host key -> (state, monotonic start)
+        self._pair_prev = None     # last raw pair name
+        self._alone_since = None   # when "serving alone" began
 
     def start(self):
         self.thread.start()
@@ -664,16 +1001,16 @@ class Monitor:
             # timeout produced false "port down" readings on a live server.
             port_future = self.guest_pool.submit(
                 tcp_probe, GUEST_IP, GUEST_PORTS[0], 2.0)
-            hosts = {}
+            infos = {}
             for key, future in futures.items():
                 try:
-                    hosts[key] = future.result()
+                    infos[key] = future.result()
                 except Exception:
-                    hosts[key] = None
-            roles = {key: role_of(hosts.get(key)) for key in HOSTS}
+                    infos[key] = {"ok": False, "host_alive": False}
+            views = classify_pair(infos)
             role = None
             for key in ("104", "105"):
-                if roles[key] in SERVING_ROLES:
+                if views[key]["state"] in SERVING:
                     role = key
                     break
             try:
@@ -689,10 +1026,13 @@ class Monitor:
                 "ping": ping,
                 "ports": {"up": port_open},
             }
+            now = time.monotonic()
+            name = self._pair_state([views[k]["state"] for k in HOSTS], now)
             with self.lock:
                 self.snapshot = {
-                    "pair": pair_name(hosts),
-                    "hosts": {k: self._decorate(k, hosts.get(k), roles[k])
+                    "pair": name,
+                    "level": PAIR_LEVEL.get(name, "warn"),
+                    "hosts": {k: self._decorate(k, infos.get(k), views[k], now)
                               for k in HOSTS},
                     "role": role,
                     "guest": guest,
@@ -701,25 +1041,54 @@ class Monitor:
             elapsed = time.monotonic() - started
             time.sleep(max(0.05, self.interval - elapsed))
 
+    def _pair_state(self, states, now):
+        """Pair name, with "failover" held for a short while after a takeover."""
+        name = pair_name(states)
+        raw = name
+        if raw == "serving alone":
+            if self._alone_since is None:
+                # First poll ever: assume it has been alone for a long time.
+                self._alone_since = now if self._pair_prev is not None else 0.0
+            if now - self._alone_since < FAILOVER_WINDOW:
+                name = "failover"
+        else:
+            self._alone_since = None
+        self._pair_prev = raw
+        return name
+
     def _probe(self, key, cfg):
-        """Ask the agent first; fall back to SSH if it isn't installed."""
-        info = fetch_agent(cfg["agent"], 1.2)
+        """Ask the agent; if it fails work out whether the host is even up."""
+        info, why = fetch_agent(cfg["agent"])
         if info is not None:
             info["via"] = "agent"
             return info
+        # "refused" means the host answered with a reset: it is alive, there
+        # is just no agent. Otherwise a single ping tells a dead host from a
+        # hung agent, and a dead host skips the slow SSH attempt entirely.
+        alive = why == "refused" or ping_guest(cfg["ip"], 1.0) is not None
+        if not alive:
+            return {"ok": False, "host_alive": False}
         info = fetch_ssh(cfg["ssh"], cfg["qmp"], 3.0)
         if info is not None:
             info["via"] = "ssh"
-        return info
+            return info
+        return {"ok": False, "host_alive": True}
 
-    @staticmethod
-    def _decorate(key, info, role):
-        if not info:
-            return {"role": "unreachable", "migrate": None, "running": False,
-                    "pid": None, "host": HOSTS[key]["ip"], "via": None}
+    def _decorate(self, key, info, view, now):
+        info = info or {}
+        state = view["state"]
+        prev = self.since.get(key)
+        if prev is None or prev[0] != state:
+            self.since[key] = (state, now)
+        age = now - self.since[key][1]
         return {
-            "role": role,
+            "state": state,
+            "role": state,          # kept for older pages / scripts
+            "detail": view["detail"],
+            "progress": view["progress"],
+            "age": round(age, 1),
             "migrate": info.get("migrate"),
+            "vm_status": info.get("vm_status"),
             "running": info.get("running"),
             "pid": info.get("pid"),
             "host": HOSTS[key]["ip"],
@@ -762,7 +1131,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--bind", default="0.0.0.0",
                         help="listen address (default 0.0.0.0, so Tailscale works)")
