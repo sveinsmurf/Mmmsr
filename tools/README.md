@@ -88,12 +88,14 @@ maximum gap, so the guest remained reachable throughout.
   stopped.
 - A successful migration leaves the original primary's QEMU process in a
   post-migration state; use `cleanup` before starting a fresh pair.
-- **COLO disk I/O is dominated by the secondary's HDD.** With COLO active,
-  guest fsync latency is 440–660 ms (p99 >1 s) vs 40–53 ms standalone —
-  a ~10–13× penalty. The link (0.23 ms, 911 Mbit/s) and checkpoint interval
-  are not the cause; the secondary's HDD servicing every replicated write
-  is (see `playground/colo-test/RESULTS-2026-11-23.md`). For a production
-  setup, put the secondary's replication disks on an SSD/NVMe.
+- **COLO disk I/O needs power-loss-protected enterprise storage.** Before
+  the 2026-12-01 drive swap, the secondary's 320 GB HDD made COLO guest fsync
+  latency 440–660 ms (p99 >1 s) vs 40–53 ms standalone. Both workers now use
+  80 GB HPE `VK0080GEYJN` enterprise SATA SSDs with PLP, reducing COLO guest
+  fsync latency to 4.7–6.2 ms. Keep both hosts' COLO images and replication
+  disks on PLP enterprise SSD/NVMe; roles can swap after failover, so both
+  replication targets must be equally fast (see
+  `playground/colo-test/RESULTS-2026-11-23.md`).
 - **Do not use btrfs for the guest root.** COLO replication corrupted a
   btrfs root twice. The guest now uses ext4, which survived 8 failover /
   rejoin cycles under write load with zero errors (`fsck.ext4 -fn` clean on
@@ -344,10 +346,11 @@ before suspecting a wedge:
    will connect and then fail or time out, which looks like a wedged server.
    Use the matching client version.
 2. **Disk I/O under COLO.** Chunk generation and saves go through the
-   replication path. On the old HDDs, generation could take 10+ minutes and the
-   guest's I/O thread sat in uninterruptible sleep; on the SSDs this is no
-   longer the dominant cost. Check `journalctl -u pumpkin` and the guest's I/O
-   latency before assuming a crash.
+   replication path. On the pre-swap HDDs, generation could take 10+ minutes
+   and the guest's I/O thread sat in uninterruptible sleep; on the current
+   power-loss-protected enterprise SSDs this is no longer the dominant cost.
+   Check `journalctl -u pumpkin` and the guest's I/O latency before assuming a
+   crash.
 
 If the server is truly wedged (the journal is silent and a status ping with the
 right protocol still times out), restart `pumpkin.service`. The guest seed does

@@ -32,8 +32,8 @@ that mention FerrumC were taken with FerrumC.
   Minecraft's client timeout, so a reachable server would still look "offline";
   the tools set 500 ms automatically.
 - **Hardware upgrade (2026-12-01):** both workers now boot and store the COLO
-  images on **80 GB enterprise SATA SSDs with power-loss protection**
-  (`VK0080GEYJN`), replacing the original 320 GB HDDs. This removed the
+  images on **80 GB HPE enterprise SATA read-intensive SSDs with power-loss
+  protection** (`VK0080GEYJN`). This removed the
   dominant COLO bottleneck: guest fsync latency under COLO dropped from
   443–721 ms to **4.7–6.2 ms** (~100×), random-write IOPS went from ~1–2 to
   **110–160**, and FerrumC world generation went from 9m 39s to **7.9 s**.
@@ -104,7 +104,7 @@ The primary pc will proably also need a backup as that would be a single point o
 My setup includes 5 Mini-PC's with these specs:
 
 - CPU: Intel Core i5-3470T 2c/4t
-- SSD (`.104`/`.105` upgraded): 80GB (74.5 GiB) enterprise SATA SSD (`VK0080GEYJN`) (originally 300GB WD3200BEKT SATA HDD)
+- SSD (`.104`/`.105`): 80 GB (74.5 GiB) HPE enterprise SATA read-intensive SSD with PLP (`VK0080GEYJN`)
 - RAM: 7.6GiB
 - NIC: 1Gbe
 
