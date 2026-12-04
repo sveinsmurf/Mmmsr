@@ -4,4 +4,6 @@ server/logs/
 server/whitelist.txt
 server/world/
 server/ferrumc
+server/pumpkin
+server/pumpkin-*
 server/.x86_extract/

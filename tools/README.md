@@ -4,7 +4,7 @@
 
 - `192.168.35.104` is the primary QEMU host and uses `tap2` on `br0`.
 - `192.168.35.105` is the secondary QEMU host and uses `tap0` on `br0`.
-- `10.0.0.1` and `10.0.0.2` are the direct-link addresses used by COLO replication.
+- `10.0.0.2` and `10.0.0.1` are the direct-link addresses used by COLO replication.
 - The guest uses `192.168.35.110` and MAC `52:54:00:12:34:56`.
 
 Those are the original roles. After a failover the live pair can be reversed;
@@ -99,63 +99,78 @@ maximum gap, so the guest remained reachable throughout.
   rejoin cycles under write load with zero errors (`fsck.ext4 -fn` clean on
   both hosts' images).
 
-## Guest server (FerrumC)
+## Guest server (Pumpkin)
 
-The workload under test is [FerrumC](https://github.com/ferrumc-rs/ferrumc), a
-Rust Minecraft server. Download the release for the x86_64 Linux guest:
-
-```sh
-curl -LO https://github.com/ferrumc-rs/ferrumc/releases/latest/download/ferrumc-v0.1.0-rc2-x86_64-unknown-linux-musl.tar.gz
-curl -LO https://github.com/ferrumc-rs/ferrumc/releases/latest/download/ferrumc-v0.1.0-rc2-x86_64-unknown-linux-musl.tar.gz.sha256
-sha256sum -c ferrumc-v0.1.0-rc2-x86_64-unknown-linux-musl.tar.gz.sha256
-tar -xzf ferrumc-v0.1.0-rc2-x86_64-unknown-linux-musl.tar.gz
-```
-
-Use the `latest/download/<asset>` URL form so the links keep working across
-releases; the `v0.1.0-rc2` in the filename is the current latest tag. On the
-releases page the relevant assets are:
-
-- `ferrumc-v0.1.0-rc2-x86_64-unknown-linux-musl.tar.gz` — the static x86_64 Linux
-  binary for the COLO guest (this is the one to use on the mini-PCs).
-- `ferrumc-v0.1.0-rc2-x86_64-unknown-linux-musl.tar.gz.sha256` — checksum.
-- `ferrumc-v0.1.0-rc2-aarch64-unknown-linux-musl.tar.gz` — ARM64 Linux, not used
-  here.
-- `ferrumc-v0.1.0-rc2-aarch64-apple-darwin.tar.gz` — Apple Silicon macOS, not
-  used here.
-- `ferrumc-v0.1.0-rc2-x86_64-pc-windows-msvc.zip` — Windows, not used here.
-
-The archive contains the `ferrumc` binary plus `configs/`, `world/`, and
-`whitelist.txt`. Copy that directory into the guest:
+The workload under test is [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), a
+Rust Minecraft server (it replaced FerrumC once that reached a working state).
+The current release is `0.2.2+26.3-26.60`, which speaks Java protocol **777**
+(the status ping reports version name `26.3`). Download the x86_64 Linux build
+and verify it against the release's checksum file:
 
 ```sh
-scp -r ferrumc 192.168.35.110:~/ferrumc
+curl -LO https://github.com/Pumpkin-MC/Pumpkin/releases/latest/download/pumpkin-X64-Linux
+curl -LO https://github.com/Pumpkin-MC/Pumpkin/releases/latest/download/checksums.sha256
+sha256sum -c --ignore-missing checksums.sha256
+chmod +x pumpkin-X64-Linux
 ```
 
-The guest image is provisioned by `colo.py` with a `ferrumc.service` systemd
-unit (written by the cloud-init seed) that starts the server automatically:
+`latest/download/<asset>` keeps working across releases. Use the plain
+`pumpkin-X64-Linux` asset. **Do not use `pumpkin-X64-v3-Linux`**: the v3 build
+needs AVX2, and the COLO guest runs with `-cpu qemu64`, which has no AVX, so it
+would die with an illegal instruction. Other assets (`ARM64`, `Windows`,
+`macOS`, `android`) are not used here.
 
-```ini
+The release is a single binary (about 130 MB, dynamically linked against glibc,
+which the Arch guest image provides). It creates `pumpkin.toml`, `world/`,
+`data/`, `logs/` and `plugins/` next to itself on first run. The lab config is
+`server/configs/pumpkin.toml`; it pins the seed, turns off Bedrock, telemetry
+and the update checker (the guest is LAN-only), and sets `online_mode = false`.
+Flip that back to `true` if players must be authenticated.
+
+Copy both into the guest:
+
+```sh
+ssh svein@192.168.35.110 'mkdir -p ~/pumpkin'
+scp pumpkin-X64-Linux svein@192.168.35.110:pumpkin/pumpkin
+scp server/configs/pumpkin.toml svein@192.168.35.110:pumpkin/pumpkin.toml
+```
+
+A guest provisioned from a fresh `colo.py` seed already has the unit below and
+starts Pumpkin on boot once the binary exists. An **already-provisioned** guest
+only has the old `ferrumc.service`, because cloud-init runs once. Switch it over
+by hand (both servers want port 25565, so stop FerrumC first):
+
+```sh
+ssh svein@192.168.35.110 'sudo systemctl disable --now ferrumc.service'
+ssh svein@192.168.35.110 'sudo tee /etc/systemd/system/pumpkin.service >/dev/null' <<'UNIT'
 [Unit]
-Description=FerrumC Minecraft server
+Description=Pumpkin Minecraft server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=svein
-WorkingDirectory=/home/svein/ferrumc
-ExecStart=/home/svein/ferrumc/ferrumc run
+WorkingDirectory=/home/svein/pumpkin
+ExecStart=/home/svein/pumpkin/pumpkin
 Restart=always
 RestartSec=2
 
 [Install]
 WantedBy=multi-user.target
+UNIT
+ssh svein@192.168.35.110 'sudo systemctl daemon-reload && sudo systemctl enable --now pumpkin.service'
 ```
 
-`ferrumc run` serves Minecraft on `25565` (configurable in `configs/config.toml`)
-and the dashboard on `9000`. The guest is reachable at `192.168.35.110` and keeps
-that address across COLO failover. Start it by hand with
-`ssh 192.168.35.110 'sudo systemctl start ferrumc'`.
+Pumpkin serves Minecraft (Java) on `25565` and has no dashboard. The old FerrumC
+world is not compatible; Pumpkin generates a fresh one in `~/pumpkin/world`. The
+guest is reachable at `192.168.35.110` and keeps that address across COLO
+failover. Start it by hand with
+`ssh 192.168.35.110 'sudo systemctl start pumpkin'`, and watch it with
+`ssh 192.168.35.110 'journalctl -u pumpkin -f'`.
+
+Pumpkin logs one harmless `ERROR Failed to fetch Bedrock OIDC keys` line at
+startup even with Bedrock disabled (the guest has no internet).
 
 ### Guest SSH access
 
@@ -290,34 +305,60 @@ python3 tools/colo-monitor.py --port 8080 --bind 0.0.0.0   # reachable over Tail
 It binds all interfaces by default, so `http://<tailscale-ip>:8080/` works from
 another machine. Pass `--bind 127.0.0.1` to keep it local-only.
 
-The agent is read-only: it runs QMP `query-migrate` / `query-status` and `pgrep`
-locally and returns JSON. The monitor polls both agents plus a ping to the guest
+The agent is read-only: it runs QMP `query-migrate` / `query-colo-status` /
+`query-status` and `pgrep` locally and returns JSON. The monitor polls both agents plus a ping to the guest
 once a second and drives the scene from that.
 
-The scene also shows the pair state (`COLO pair healthy`, `failover`,
-`rejoining`, `split brain`, `both hosts down`) and a role-change log. It is a
-workstation tool: nothing is installed on the workstation beyond Python.
+The scene shows the pair state (`COLO pair healthy`, `rejoining`, `failover`,
+`serving alone`, `split brain`, `both hosts down`) and a log of every node's
+state change. Each pod shows exactly one state, and the legend (bottom right)
+spells out the ones that used to be confused:
+
+| State | Look | Meaning |
+|---|---|---|
+| `PRIMARY` / `SECONDARY` | green / blue | healthy COLO pair, replication link animates |
+| `SERVING ALONE` | amber | guest runs here with no replica |
+| `SYNCING` | cyan ring, progress bar | QEMU alive and being rejoined. **Not asleep.** Shows RAM % when known |
+| `QMP BUSY` | cyan ring | QEMU process alive but QMP not answering, usually mid-sync |
+| `STOPPED` | dim, zzz | host is up, QEMU is not running |
+| `OFFLINE` | dark, dashed, crossed out | host does not answer (no agent, no ping) |
+| `NO AGENT` | dark, dashed | host pings, but agent and ssh both fail |
+| `FAILED` / `UNKNOWN` | red pulse / grey | migration failed / guest paused for an unclear reason |
+
+Each pod also shows a one-line reason and how long it has been in that state.
+During a rejoin the surviving host reads `SERVING ALONE · streaming state to
+peer` and the returning host `SYNCING`, with dots flowing between them.
+
+The newer agent also reports `vm_status` and RAM progress. Redeploy it
+(`python3 tools/colo.py deploy-agent`) to get the progress bar and the exact
+rejoin detection; the monitor still works with the old agent and falls back to
+"live QEMU, not running, peer is serving" to recognise a rejoin.
 
 ## Troubleshooting
 
-**Minecraft says "connection reset" but the guest pings and the dashboard
-is up.** Check two things before suspecting a wedge:
+**Minecraft says "connection reset" but the guest pings.** Check two things
+before suspecting a wedge:
 
-1. **Protocol version.** FerrumC speaks one specific Minecraft protocol.
-   The current binary is 1.21.8 (protocol 772). A status ping with a
-   different protocol version will connect and then time out, which looks
-   exactly like a wedged server. Use the matching client version.
-2. **Disk I/O under COLO.** During world generation, every write goes
-   through the replication path. On this lab's HDDs, generation can take
-   10+ minutes and the guest's I/O thread sits in uninterruptible sleep.
-   The journal shows `Schedule 'tick' overran` warnings. This is not a
-   crash — wait for `Server is ready` in the journal.
+1. **Protocol version.** Pumpkin 0.2.2+26.3-26.60 speaks one Minecraft protocol,
+   777 (version name `26.3`). A status ping with a different protocol version
+   will connect and then fail or time out, which looks like a wedged server.
+   Use the matching client version.
+2. **Disk I/O under COLO.** Chunk generation and saves go through the
+   replication path. On the old HDDs, generation could take 10+ minutes and the
+   guest's I/O thread sat in uninterruptible sleep; on the SSDs this is no
+   longer the dominant cost. Check `journalctl -u pumpkin` and the guest's I/O
+   latency before assuming a crash.
 
-If the server is truly wedged (no `tick` warnings, no `Server is ready`,
-status ping with the right protocol still times out), restart
-`ferrumc.service`. The guest seed does not enable `sshd` by default; the
-current image has it enabled with password auth for `svein` (see the
-rebuild doc). `colo.py` does not restart the guest's server.
+If the server is truly wedged (the journal is silent and a status ping with the
+right protocol still times out), restart `pumpkin.service`. The guest seed does
+not enable `sshd` by default; the current image has it enabled with password
+auth for `svein` (see the rebuild doc). `colo.py` does not restart the guest's
+server.
+
+If `pumpkin.service` crash-loops right after the move, run
+`journalctl -u pumpkin -n 50`. An `Illegal instruction` means the wrong build
+(use `pumpkin-X64-Linux`, not the v3 one) or a CPU model without an instruction
+the build assumes.
 
 **Failover drops the client connection.** During a host reboot the guest
 is unreachable for 60–80 s (the whole host restarts, not just QEMU).
@@ -342,6 +383,6 @@ boot. The watchdogs need `CAP_NET_RAW` (gratuitous ARP) and `CAP_NET_ADMIN`
 (`ss -K` socket reset):
 
 - `.104`: `colo-watchdog.service` (`--role auto --peer-lan 192.168.35.105
-  --peer-direct 10.0.0.2 --local-qmp 4444`) and `colo-rejoin.service`.
+  --peer-direct 10.0.0.1 --local-qmp 4444`) and `colo-rejoin.service`.
 - `.105`: `colo-watchdog.service` (`--role auto --peer-lan 192.168.35.104
-  --peer-direct 10.0.0.1 --local-qmp 4445`).
+  --peer-direct 10.0.0.2 --local-qmp 4445`).

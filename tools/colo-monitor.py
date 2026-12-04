@@ -42,7 +42,7 @@ HOSTS = {
             "ssh": "server@192.168.35.105", "qmp": 4445},
 }
 GUEST_IP = "192.168.35.110"
-GUEST_PORTS = (25565, 9000)
+GUEST_PORTS = (25565,)   # Minecraft (Java). Pumpkin has no dashboard.
 
 SERVING = {"primary", "standalone"}
 # Hosts that are not taking part in the pair at all.
@@ -677,7 +677,7 @@ function render(next) {
   const ports = g.ports && g.ports.up;
   footEl.textContent = [
     '110 ' + (g.up ? 'up' : 'unreachable'),
-    ports ? 'mc+dash' : '',
+    ports ? 'mc' : '',
     g.ping != null ? Math.round(g.ping) + 'ms' : '',
     'updated ' + new Date().toLocaleTimeString(),
   ].filter(Boolean).join('  \u00b7  ');
