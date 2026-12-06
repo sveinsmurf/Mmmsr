@@ -79,7 +79,7 @@ class CommandError(RuntimeError):
 
 
 class QMPClient:
-    def __init__(self, host, port, timeout=5.0, retries=10):
+    def __init__(self, host, port, timeout=30.0, retries=10):
         # The QMP greeting is sent as soon as the socket is accepted, but QEMU
         # can be slow to accept right after start-up, so retry the connect +
         # greeting instead of failing the whole run on a transient race.
@@ -129,8 +129,12 @@ class QMPClient:
         if arguments is not None:
             request["arguments"] = arguments
         payload = json.dumps(request) + "\n"
-        self.sock.sendall(payload.encode())
-        return self._wait_for_result()
+        try:
+            self.sock.sendall(payload.encode())
+            return self._wait_for_result()
+        except socket.timeout:
+            raise CommandError(
+                f"QMP command '{command}' timed out (QEMU main loop busy?)")
 
     def close(self):
         self.stream.close()
@@ -489,6 +493,9 @@ def setup(args):
         remote(host, "chmod 666 /dev/net/tun", sudo=True)
     remote(PRIMARY_HOST, f"chown -R server:server '{PRIMARY_DIR}'", sudo=True)
     remote(SECONDARY_HOST, f"chown -R server:server '{SECONDARY_DIR}'", sudo=True)
+    print("Flushing disk write-back on both hosts")
+    remote(SECONDARY_HOST, "sync", timeout=600)
+    remote(PRIMARY_HOST, "sync", timeout=600)
     print("Setup complete")
 
 
