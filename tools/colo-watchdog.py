@@ -103,6 +103,66 @@ def icmp_alive(host, timeout):
     return result.returncode == 0
 
 
+def peer_qmp_state(host, port, timeout=0.3):
+    """Probe the peer's QMP TCP port: "up", "refused" or "unknown".
+
+    "refused" means the peer host answered with a TCP reset, i.e. the host is up
+    but no QEMU is listening any more. A timeout or an unreachable network is
+    "unknown": that is a dead host or a dead link, which the carrier/ICMP check
+    in main() already owns. A hung QEMU still accepts the connection (the kernel
+    does that), so it reads as "up" here and is deliberately left alone.
+    """
+    try:
+        sock = socket.create_connection((host, port), timeout=timeout)
+    except ConnectionRefusedError:
+        return "refused"
+    except OSError:
+        return "unknown"
+    try:
+        sock.close()
+    except OSError:
+        pass
+    return "up"
+
+
+def recover_peer_qemu_down(args, reason):
+    """Recover this host after the peer's QEMU process died but its host is up.
+
+    Same actions as the power-loss path in main(): a secondary promotes itself,
+    a primary detaches its dead secondary. Returns True once the situation is
+    dealt with (including "nothing to do") and False if it should be retried.
+    """
+    try:
+        status, looks_secondary = local_migrate(args.local_qmp)
+    except (OSError, RuntimeError, socket.timeout) as exc:
+        log(f"peer QEMU is down ({reason}) but local QMP unavailable: {exc}")
+        return False
+    if status != "colo":
+        log(f"peer QEMU is down ({reason}) but local status is '{status}', "
+            f"nothing to recover")
+        return True
+    role = args.role
+    if role == "auto":
+        role = "secondary" if looks_secondary else "primary"
+        log(f"auto-detected role: {role}")
+    started = time.time()
+    if role == "secondary":
+        log(f"PRIMARY QEMU DOWN: {reason} -> promoting this secondary")
+        if not promote_secondary(args.local_qmp):
+            return False
+    else:
+        log(f"SECONDARY QEMU DOWN: {reason} -> resuming this primary")
+        peer_ips = [args.peer_lan]
+        if args.peer_direct and args.peer_direct not in peer_ips:
+            peer_ips.append(args.peer_direct)
+        if not resume_primary(args.local_qmp, peer_ips):
+            return False
+    send_gratuitous_arp(args.garp_iface, args.guest_ip, args.guest_mac)
+    log(f"recovery complete in {time.time() - started:.3f}s; "
+        f"guest now served by this host")
+    return True
+
+
 def send_gratuitous_arp(iface, ip, mac, count=5, interval=0.05):
     """Broadcast a gratuitous ARP for the guest's IP/MAC on the bridge.
 
@@ -316,6 +376,15 @@ def main(argv=None):
     parser.add_argument("--maintenance-file", default="/tmp/colo-maintenance",
                         help="while this file exists, the watchdog will not recover")
     parser.add_argument("--debug", action="store_true", help="log every decision")
+    parser.add_argument("--peer-qmp", type=int, default=None,
+                        help="peer host's QMP port. When set, a refused connection "
+                             "to it while the peer host still answers means the "
+                             "peer's QEMU died, and this host recovers the guest")
+    parser.add_argument("--qemu-dead-after", type=float, default=1.5,
+                        help="seconds the peer QMP port must stay refused before "
+                             "recovering (default: 1.5)")
+    parser.add_argument("--probe-interval", type=float, default=0.5,
+                        help="seconds between peer QMP probes (default: 0.5)")
     args = parser.parse_args(argv)
 
     log(f"watchdog started: role={args.role} peer_lan={args.peer_lan} nic={args.nic} "
@@ -323,9 +392,44 @@ def main(argv=None):
         f"confirm={args.confirm}")
     misses = 0
     recovered = False
+    refused_since = None   # when the peer's QMP port started refusing connections
+    last_probe = 0.0
+    retry_at = 0.0
+    handled_peer = False   # peer already dealt with; cleared when its QMP is back
     while True:
         try:
             time.sleep(args.poll)
+
+            # Peer QEMU died but its host is up (crash, OOM kill): the carrier
+            # stays up and the host keeps answering ICMP, so the power-loss
+            # check below never fires. A refused QMP port on a host that
+            # otherwise answers means that QEMU process is gone.
+            if args.peer_qmp is not None:
+                if os.path.exists(args.maintenance_file):
+                    refused_since = None
+                elif time.time() - last_probe >= args.probe_interval:
+                    now = time.time()
+                    last_probe = now
+                    qmp_state = peer_qmp_state(args.peer_lan, args.peer_qmp)
+                    if args.debug:
+                        log(f"debug: peer qmp {qmp_state} refused_since={refused_since} "
+                            f"handled={handled_peer}")
+                    if qmp_state == "up":
+                        refused_since = None
+                        handled_peer = False
+                    elif qmp_state == "refused":
+                        if refused_since is None:
+                            refused_since = now
+                        elif (not handled_peer and now >= retry_at
+                              and now - refused_since >= args.qemu_dead_after):
+                            reason = (f"peer QMP port {args.peer_qmp} refused for "
+                                      f"{now - refused_since:.1f}s while the host answers")
+                            if recover_peer_qemu_down(args, reason):
+                                handled_peer = True
+                            else:
+                                retry_at = time.time() + 5.0
+                    else:
+                        refused_since = None
 
             if os.path.exists(args.maintenance_file):
                 misses = 0
@@ -384,6 +488,7 @@ def main(argv=None):
                 if promote_secondary(args.local_qmp):
                     send_gratuitous_arp(args.garp_iface, args.guest_ip, args.guest_mac)
                     recovered = True
+                    handled_peer = True
                     log(f"promotion complete in {time.time() - started:.3f}s; "
                         f"guest now served by this host")
             else:
@@ -394,6 +499,7 @@ def main(argv=None):
                 if resume_primary(args.local_qmp, peer_ips):
                     send_gratuitous_arp(args.garp_iface, args.guest_ip, args.guest_mac)
                     recovered = True
+                    handled_peer = True
                     log(f"primary failover complete in {time.time() - started:.3f}s; "
                         f"guest now served by this host")
             misses = 0
