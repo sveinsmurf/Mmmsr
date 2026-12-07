@@ -229,6 +229,18 @@ def main(argv=None):
 
             p_status = migrate_status(p_host, p_port)
             s_status = migrate_status(s_host, s_port)
+
+            # A lone COLO *secondary* is not a survivor yet: its primary died
+            # and nothing has promoted it. resume-replication assumes a promoted
+            # host, and the setup + start fallback would reboot the guest, so
+            # leave it to the failover watchdog.
+            if (p_status is None) != (s_status is None):
+                lone_host, lone_port = (s_host, s_port) if p_status is None else (p_host, p_port)
+                if (query_colo(lone_host, lone_port) or "").lower() == "secondary":
+                    log("the only live QEMU is an unpromoted COLO secondary; "
+                        "waiting for the failover watchdog to promote it")
+                    unhealthy = 0
+                    continue
             if p_status == "colo" and s_status == "colo":
                 unhealthy = 0
                 continue

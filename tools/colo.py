@@ -609,6 +609,20 @@ def qmp_is_running(host, port):
         qmp.close()
 
 
+def qmp_running(qmp):
+    """Return whether the guest is running, asked over an already open session.
+
+    QEMU serves one QMP client at a time, so qmp_is_running() (which opens a
+    second connection) only waits for its 30 s greeting timeout while the caller
+    still holds the first one. Use this inside code that already has a
+    QMPClient. Returns None when the answer cannot be read.
+    """
+    try:
+        return bool(qmp.execute("query-status").get("running"))
+    except (OSError, CommandError):
+        return None
+
+
 def chardev_labels(qmp):
     return {c["label"] for c in qmp.execute("query-chardev")}
 
@@ -816,6 +830,7 @@ def resume_replication_on_survivor(args, survivor, returner):
     """
     qmp = QMPClient(survivor.lan_ip, survivor.qmp_port)
     stopped = False
+    guest_ok = False
     started = time.time()
     last = started
 
@@ -884,22 +899,31 @@ def resume_replication_on_survivor(args, survivor, returner):
         wait_for_colo(qmp, args.timeout)
         set_checkpoint_delay(qmp, args.checkpoint_delay)
         step("COLO live")
-        running = qmp_is_running(survivor.lan_ip, survivor.qmp_port)
+        # COLO restarts the guest by itself once the first checkpoint completes,
+        # and QEMU refuses `cont` until then. Give it a few seconds, then fall
+        # back to `cont`. Ask over the open QMP session: a second connection
+        # (qmp_is_running) just waits for its timeout, QEMU has one QMP client.
+        running = qmp_running(qmp)
+        resume_deadline = time.time() + 20.0
+        while running is not True and time.time() < resume_deadline:
+            time.sleep(0.2)
+            running = qmp_running(qmp)
         if running is not True:
-            print("  resuming guest after resume migration")
+            print("  guest did not resume by itself; sending cont")
             try:
                 qmp.execute("cont")
             except CommandError as exc:
-                print(f"  cont: {exc} (COLO usually resumes it)")
-            running = qmp_is_running(survivor.lan_ip, survivor.qmp_port)
+                print(f"  cont: {exc}")
+            running = qmp_running(qmp)
         # Only disarm the unfreeze safety net once the guest is really running.
         stopped = running is not True
+        guest_ok = running is True
         step("guest running" if running is True else "guest still paused")
     finally:
         if stopped:
             # Never leave the guest frozen because a step failed mid-way.
             try:
-                if qmp_is_running(survivor.lan_ip, survivor.qmp_port) is not True:
+                if qmp_running(qmp) is not True:
                     print("  resume failed; unfreezing the guest")
                     try:
                         qmp.execute("cont")
@@ -908,6 +932,10 @@ def resume_replication_on_survivor(args, survivor, returner):
             except (OSError, CommandError):
                 pass
         qmp.close()
+    if not guest_ok:
+        raise CommandError(
+            "the pair is re-formed, but the guest had not resumed after the "
+            "first checkpoint and was unfrozen by hand; check `colo.py status`")
     print(f"COLO resumed: {survivor.lan_ip} primary, {returner.lan_ip} secondary")
 
 
@@ -978,7 +1006,6 @@ def prepare_returning_disks(survivor, returner):
         "sort -u -o ~/.ssh/known_hosts ~/.ssh/known_hosts",
     )
     remote(survivor.ssh_host,
-           f"mkdir -p '{returner.directory}' && "
            f"scp -q -o BatchMode=yes '{survivor.directory}/seed.iso' "
            f"server@{returner.direct_ip}:'{returner.directory}/seed.iso'")
     script = f"""
@@ -1120,6 +1147,102 @@ def deploy_agent(args):
         print(f"  agent on {spec.lan_ip} listening on :{args.agent_port}")
 
 
+WATCHDOG_UNIT = """[Unit]
+Description=COLO failover watchdog
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/server/colo-watchdog.py --role auto --nic {nic} --peer-lan {peer_lan} --peer-direct {peer_direct} --peer-qmp {peer_qmp} --local-qmp {local_qmp} --garp-iface br0 --guest-ip {guest_ip} --guest-mac {guest_mac}
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+REJOIN_UNIT = """[Unit]
+Description=COLO auto-rejoin daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=server
+ExecStart=/usr/bin/python3 /home/server/colo-rejoin.py --colo-py /home/server/colo.py --memory {memory} --smp {smp}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def deploy_services(args):
+    """Install the failover watchdog on both hosts and the rejoin daemon on .104.
+
+    The units are generated here, so a reinstalled host is brought back with one
+    command. A watchdog that is already running (a hand-started process or a
+    systemd-run unit) is stopped first so two copies never run side by side.
+    """
+    tools = Path(__file__).resolve().parent
+    watchdog = (tools / "colo-watchdog.py").read_bytes()
+    for spec in (PRIMARY, SECONDARY):
+        peer = spec.peer()
+        print(f"Deploying the failover watchdog to {spec.lan_ip}")
+        remote(spec.ssh_host, "mkdir -p /home/server")
+        remote(spec.ssh_host,
+               "systemctl stop colo-watchdog.service 2>/dev/null; "
+               "pkill -f '[c]olo-watchdog.py'; true", sudo=True)
+        write_remote_file(spec.ssh_host, "/home/server/colo-watchdog.py", watchdog)
+        remote(spec.ssh_host, "chmod +x /home/server/colo-watchdog.py")
+        unit = WATCHDOG_UNIT.format(
+            nic=args.nic, peer_lan=peer.lan_ip, peer_direct=peer.direct_ip,
+            peer_qmp=peer.qmp_port, local_qmp=spec.qmp_port,
+            guest_ip=VM_IP, guest_mac=VM_MAC)
+        write_remote_file(spec.ssh_host, "/etc/systemd/system/colo-watchdog.service",
+                          unit.encode(), sudo=True)
+        remote(spec.ssh_host,
+               "systemctl daemon-reload && systemctl enable --now colo-watchdog.service",
+               sudo=True)
+        state, _ = remote(spec.ssh_host, "systemctl is-active colo-watchdog.service",
+                          sudo=True, check=False)
+        print(f"  watchdog on {spec.lan_ip}: {state}")
+
+    if args.no_rejoin:
+        return
+    host = PRIMARY
+    print(f"Deploying the rejoin daemon to {host.lan_ip}")
+    remote(host.ssh_host,
+           "systemctl stop colo-rejoin.service 2>/dev/null; "
+           "pkill -f '[c]olo-rejoin.py'; true", sudo=True)
+    write_remote_file(host.ssh_host, "/home/server/colo-rejoin.py",
+                      (tools / "colo-rejoin.py").read_bytes())
+    write_remote_file(host.ssh_host, "/home/server/colo.py",
+                      Path(__file__).resolve().read_bytes())
+    remote(host.ssh_host, "chmod +x /home/server/colo-rejoin.py /home/server/colo.py")
+    unit = REJOIN_UNIT.format(memory=args.memory, smp=args.smp)
+    write_remote_file(host.ssh_host, "/etc/systemd/system/colo-rejoin.service",
+                      unit.encode(), sudo=True)
+    remote(host.ssh_host,
+           "systemctl daemon-reload && systemctl enable --now colo-rejoin.service",
+           sudo=True)
+    state, _ = remote(host.ssh_host, "systemctl is-active colo-rejoin.service",
+                      sudo=True, check=False)
+    print(f"  rejoin daemon on {host.lan_ip}: {state}")
+    # The daemon runs colo.py on this host, and colo.py SSHes to both hosts.
+    check = (f"for h in {PRIMARY_HOST} {SECONDARY_HOST}; do "
+             "ssh -o BatchMode=yes -o ConnectTimeout=5 $h true "
+             "&& echo ok $h || echo FAIL $h; done")
+    out, _ = remote(host.ssh_host, check, check=False)
+    print("  ssh from the rejoin host:\n    " + out.replace("\n", "\n    "))
+    if "FAIL" in out:
+        print("  warning: the rejoin daemon needs passwordless SSH from "
+              f"{host.lan_ip} to both hosts as server (ssh-copy-id); until then "
+              "it cannot re-form the pair")
+
+
 def cleanup(args):
     stop_qemu(PRIMARY_HOST, "/tmp/colo-primary.pid", PRIMARY_QMP)
     stop_qemu(SECONDARY_HOST, "/tmp/colo-secondary.pid", SECONDARY_QMP)
@@ -1181,6 +1304,15 @@ def parse_args(argv=None):
         "deploy-agent", help="install the HTTP state agent on both hosts")
     agent_parser.add_argument("--agent-port", type=int, default=AGENT_PORT)
     agent_parser.set_defaults(func=deploy_agent)
+
+    services_parser = subparsers.add_parser(
+        "deploy-services",
+        help="install colo-watchdog on both hosts and colo-rejoin on the primary host")
+    services_parser.add_argument("--nic", default="eno1",
+                                 help="direct-link NIC name on both hosts (default: eno1)")
+    services_parser.add_argument("--no-rejoin", action="store_true",
+                                 help="only install the watchdogs")
+    services_parser.set_defaults(func=deploy_services)
 
     cleanup_parser = subparsers.add_parser("cleanup", help="stop both QEMUs")
     cleanup_parser.add_argument("--reset-disks", action="store_true",
