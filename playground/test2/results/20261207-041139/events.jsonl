@@ -1,0 +1,20 @@
+{"kind": "phase", "name": "baseline", "ts": 1796613113.000248}
+{"kind": "phase", "name": "io-io1", "ts": 1796614013.0009558}
+{"kind": "phase", "name": "load", "ts": 1796614146.113554}
+{"kind": "note", "msg": "bot smoke test: bot reached play state and stayed 75s (keepalives answered: 454; known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed))", "ts": 1796614221.1222053}
+{"kind": "phase", "name": "failover", "ts": 1796616627.1263974}
+{"kind": "cycle_start", "n": 1, "name": "kill-qemu-secondary", "target": "192.168.35.104", "ts": 1796616636.1294217}
+{"kind": "cycle_start", "n": 2, "name": "kill-qemu-primary", "target": "192.168.35.105", "ts": 1796617163.7793865}
+{"kind": "cycle_start", "n": 3, "name": "sysrq-primary", "target": "192.168.35.104", "ts": 1796617699.0244684}
+{"kind": "cycle_start", "n": 4, "name": "sysrq-secondary", "target": "192.168.35.105", "ts": 1796618316.4944046}
+{"kind": "cycle_start", "n": 5, "name": "reboot-primary", "target": "192.168.35.104", "ts": 1796618932.8867304}
+{"kind": "cycle_start", "n": 6, "name": "reboot-secondary", "target": "192.168.35.104", "ts": 1796619551.6266148}
+{"kind": "cycle_start", "n": 7, "name": "kill-qemu-secondary", "target": "192.168.35.104", "ts": 1796620167.8475723}
+{"kind": "cycle_start", "n": 8, "name": "kill-qemu-primary", "target": "192.168.35.105", "ts": 1796620707.3816264}
+{"kind": "cycle_start", "n": 9, "name": "sysrq-primary", "target": "192.168.35.104", "ts": 1796621244.054643}
+{"kind": "cycle_start", "n": 10, "name": "sysrq-secondary", "target": "192.168.35.104", "ts": 1796621861.3449757}
+{"kind": "cycle_start", "n": 11, "name": "reboot-primary", "target": "192.168.35.104", "ts": 1796622481.552247}
+{"kind": "cycle_start", "n": 12, "name": "reboot-secondary", "target": "192.168.35.104", "ts": 1796623100.3303566}
+{"kind": "phase", "name": "io-io2", "ts": 1796623708.5407326}
+{"kind": "phase", "name": "soak", "ts": 1796623839.493335}
+{"kind": "end", "ts": 1796627507.0409062}

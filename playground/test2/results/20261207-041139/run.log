@@ -1,0 +1,44 @@
+[04:11:39] run id 20261207-041139; output /home/svein/Mmmsr/playground/test2/results/20261207-041139; duration 4.00 h; failover=on
+[04:11:40] guest ledger started: /var/tmp/colo-bench-20261207-041139.ledger
+[04:11:53] === phase: baseline (0 min elapsed, 240 min left)
+[04:26:53] === phase: io-io1 (15 min elapsed, 225 min left)
+[04:27:21]   fio T1 io1 #1: {'iops': 34.53, 'fsync_mean_ms': 19.59, 'fsync_p95_ms': 29.54, 'fsync_p99_ms': 39.21, 'fsync_max_ms': 57.19, 'n': 1036, 'tool': 'python-fallback'}
+[04:28:00]   fio T1 io1 #2: {'iops': 51.9, 'fsync_mean_ms': 17.46, 'fsync_p95_ms': 28.7, 'fsync_p99_ms': 36.29, 'fsync_max_ms': 153.19, 'n': 1557, 'tool': 'python-fallback'}
+[04:28:42]   fio T1 io1 #3: {'iops': 57.8, 'fsync_mean_ms': 17.22, 'fsync_p95_ms': 26.18, 'fsync_p99_ms': 34.9, 'fsync_max_ms': 111.01, 'n': 1734, 'tool': 'python-fallback'}
+[04:28:54]   dd T2 io1 #1: 57.6 MB/s
+[04:29:06]   dd T2 io1 #2: 61.0 MB/s
+[04:29:06] === phase: load (17 min elapsed, 223 min left)
+[04:30:21] bot smoke test: bot reached play state and stayed 75s (keepalives answered: 454; known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed))
+[05:10:27] === phase: failover (59 min elapsed, 181 min left)
+[05:10:36] cycle 1: kill-qemu-secondary -> 192.168.35.104 (role secondary); survivor 192.168.35.105
+[05:11:52] cycle 1: pair lost after 1.2s, restored after 72.2s
+[05:19:23] cycle 2: kill-qemu-primary -> 192.168.35.105 (role primary); survivor 192.168.35.104
+[05:20:48] cycle 2: pair lost after 0.7s, restored after 80.7s
+[05:28:19] cycle 3: sysrq-primary -> 192.168.35.104 (role primary); survivor 192.168.35.105
+[05:31:05] cycle 3: pair lost after 8.0s, restored after 162.0s
+[05:38:36] cycle 4: sysrq-secondary -> 192.168.35.105 (role secondary); survivor 192.168.35.104
+[05:41:22] cycle 4: pair lost after 8.0s, restored after 162.0s
+[05:48:52] cycle 5: reboot-primary -> 192.168.35.104 (role primary); survivor 192.168.35.105
+[05:51:40] cycle 5: pair lost after 0.6s, restored after 163.7s
+[05:59:11] cycle 6: reboot-secondary -> 192.168.35.104 (role secondary); survivor 192.168.35.105
+[06:01:56] cycle 6: pair lost after 0.9s, restored after 160.9s
+[06:09:27] cycle 7: kill-qemu-secondary -> 192.168.35.104 (role secondary); survivor 192.168.35.105
+[06:10:56] cycle 7: pair lost after 0.9s, restored after 84.9s
+[06:18:27] cycle 8: kill-qemu-primary -> 192.168.35.105 (role primary); survivor 192.168.35.104
+[06:19:52] cycle 8: pair lost after 1.4s, restored after 81.4s
+[06:27:24] cycle 9: sysrq-primary -> 192.168.35.104 (role primary); survivor 192.168.35.105
+[06:30:10] cycle 9: pair lost after 8.0s, restored after 162.0s
+[06:37:41] cycle 10: sysrq-secondary -> 192.168.35.104 (role secondary); survivor 192.168.35.105
+[06:40:30] cycle 10: pair lost after 8.0s, restored after 165.0s
+[06:48:01] cycle 11: reboot-primary -> 192.168.35.104 (role primary); survivor 192.168.35.105
+[06:50:48] cycle 11: pair lost after 1.4s, restored after 163.4s
+[06:58:20] cycle 12: reboot-secondary -> 192.168.35.104 (role secondary); survivor 192.168.35.105
+[07:01:06] cycle 12: pair lost after 0.9s, restored after 161.9s
+[07:08:28] === phase: io-io2 (177 min elapsed, 63 min left)
+[07:09:40]   fio T1 io2 #1: {'iops': 63.57, 'fsync_mean_ms': 15.63, 'fsync_p95_ms': 27.36, 'fsync_p99_ms': 35.59, 'fsync_max_ms': 132.71, 'n': 1907, 'tool': 'python-fallback'}
+[07:09:46]   fio T1 io2 #2: {'iops': 1.1, 'fsync_mean_ms': 14.25, 'fsync_p95_ms': 29.81, 'fsync_p99_ms': 32.28, 'fsync_max_ms': 32.28, 'n': 33, 'tool': 'python-fallback'}
+[07:10:18]   fio T1 io2 #3: {'error': 'bash: line 1: fio: command not found\n'}
+[07:10:31]   dd T2 io2 #1: 77.3 MB/s
+[07:10:39]   dd T2 io2 #2: 69.1 MB/s
+[07:10:39] === phase: soak (179 min elapsed, 61 min left)
+[08:11:39] stopping samplers and collecting guest evidence...

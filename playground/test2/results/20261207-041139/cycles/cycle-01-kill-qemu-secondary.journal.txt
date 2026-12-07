@@ -1,0 +1,12 @@
+##### 192.168.35.104
+1796616636.568110 ezlab.min4 python3[430]: 2026-12-07T05:10:36 pair not healthy (primary=None secondary=colo); check 1
+1796616651.576605 ezlab.min4 python3[430]: 2026-12-07T05:10:51 pair not healthy (primary=None secondary=completed); check 2
+1796616651.910880 ezlab.min4 python3[430]: 2026-12-07T05:10:51 re-forming COLO pair in place (survivor=secondary)
+1796616707.500388 ezlab.min4 python3[430]: 2026-12-07T05:11:47 re-formed pair in 55.6s
+
+##### 192.168.35.105
+1796616638.224862 ezlab.min5 python3[431]: 2026-12-07T05:10:38 auto-detected role: primary
+1796616638.224862 ezlab.min5 python3[431]: 2026-12-07T05:10:38 SECONDARY QEMU DOWN: peer QMP port 4444 refused for 1.5s while the host answers -> resuming this primary
+1796616638.233159 ezlab.min5 python3[431]: 2026-12-07T05:10:38 reset 0 socket(s) to 192.168.35.104: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796616638.241528 ezlab.min5 python3[431]: 2026-12-07T05:10:38 reset 0 socket(s) to 10.0.0.1: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796616638.557118 ezlab.min5 python3[431]: 2026-12-07T05:10:38 recovery complete in 0.332s; guest now served by this host

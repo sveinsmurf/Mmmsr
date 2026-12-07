@@ -1,0 +1,14 @@
+1796623154.782009 ezlab.min4 kernel: ata1: SATA max UDMA/133 abar m2048@0xf7c36000 port 0xf7c36100 irq 24 lpm-pol 3
+1796623154.782021 ezlab.min4 kernel: ata2: DUMMY
+1796623154.782032 ezlab.min4 kernel: ata3: DUMMY
+1796623154.782047 ezlab.min4 kernel: ata4: DUMMY
+1796623154.782059 ezlab.min4 kernel: ata5: DUMMY
+1796623154.782069 ezlab.min4 kernel: ata6: DUMMY
+1796623154.790974 ezlab.min4 kernel: ata1: SATA link up 6.0 Gbps (SStatus 133 SControl 300)
+1796623154.790986 ezlab.min4 kernel: ata1.00: ACPI cmd f5/00:00:00:00:00:00(SECURITY FREEZE LOCK) filtered out
+1796623154.790997 ezlab.min4 kernel: ata1.00: ACPI cmd b1/c1:00:00:00:00:00(DEVICE CONFIGURATION OVERLAY) filtered out
+1796623154.791013 ezlab.min4 kernel: ata1.00: ATA-9: VK0080GEYJN, 4IWTHPG1, max UDMA/100
+1796623154.791024 ezlab.min4 kernel: ata1.00: 156301488 sectors, multi 1: LBA48 NCQ (depth 32)
+1796623154.791038 ezlab.min4 kernel: ata1.00: ACPI cmd f5/00:00:00:00:00:00(SECURITY FREEZE LOCK) filtered out
+1796623154.791050 ezlab.min4 kernel: ata1.00: ACPI cmd b1/c1:00:00:00:00:00(DEVICE CONFIGURATION OVERLAY) filtered out
+1796623154.791060 ezlab.min4 kernel: ata1.00: configured for UDMA/100

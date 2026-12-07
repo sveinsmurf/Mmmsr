@@ -1,0 +1,16 @@
+##### 192.168.35.104
+1796618317.351096 ezlab.min4 python3[435]: 2026-12-07T05:38:37 auto-detected role: primary
+1796618317.351096 ezlab.min4 python3[435]: 2026-12-07T05:38:37 SECONDARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> resuming this primary
+1796618317.401286 ezlab.min4 python3[435]: 2026-12-07T05:38:37 reset 0 socket(s) to 192.168.35.105: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796618317.414110 ezlab.min4 python3[435]: 2026-12-07T05:38:37 reset 4 socket(s) to 10.0.0.2: 'Netid State Recv-Q Send-Q Local Address:Port  Peer Address:Port\ntcp   ESTAB 0      4           10.0.0.1:42632     10.0.0.2:distinct32\ntcp   ESTAB 0      0           10.0.0.1:9004      10.0.0.2:43140\ntcp   ESTAB 0      4128        10.0.0.1:37410     10.0.0.2:distinct\ntcp   ESTAB 0      1181        10.0.0.1:9003      10.0.0.2:50744'
+1796618317.733006 ezlab.min4 python3[435]: 2026-12-07T05:38:37 primary failover complete in 0.382s; guest now served by this host
+1796618405.884083 ezlab.min4 python3[434]: 2026-12-07T05:40:05 pair not healthy (primary=completed secondary=None); check 1
+1796618420.890978 ezlab.min4 python3[434]: 2026-12-07T05:40:20 pair not healthy (primary=completed secondary=None); check 2
+1796618421.191264 ezlab.min4 python3[434]: 2026-12-07T05:40:21 re-forming COLO pair in place (survivor=primary)
+1796618476.460151 ezlab.min4 python3[434]: 2026-12-07T05:41:16 re-formed pair in 55.3s
+
+##### 192.168.35.105
+1796618377.931624 ezlab.min5 systemd[1]: Started COLO state agent (local QMP read-only HTTP endpoint).
+1796618377.932919 ezlab.min5 systemd[1]: Started COLO failover watchdog.
+1796618378.124497 ezlab.min5 python3[434]: 2026-12-07T05:39:38 watchdog started: role=auto peer_lan=192.168.35.104 nic=eno1 local-qmp=4445 poll=0.02s ping=0.1s confirm=1
+1796618378.170884 ezlab.min5 python3[433]: colo-agent 105 on 0.0.0.0:9100 (qmp 4445)

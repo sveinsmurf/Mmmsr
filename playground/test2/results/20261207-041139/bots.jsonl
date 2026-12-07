@@ -1,0 +1,51 @@
+{"bot": "colobot1", "sid": 1, "ev": "connected", "ts": 1796614221.1256251}
+{"bot": "colobot1", "sid": 1, "ev": "login_ok", "ts": 1796614221.798088}
+{"bot": "colobot1", "sid": 1, "ev": "play", "ts": 1796614221.9646306}
+{"bot": "colobot2", "sid": 1, "ev": "connected", "ts": 1796614223.079167}
+{"bot": "colobot2", "sid": 1, "ev": "login_ok", "ts": 1796614223.8088665}
+{"bot": "colobot2", "sid": 1, "ev": "play", "ts": 1796614224.096975}
+{"bot": "colobot3", "sid": 1, "ev": "connected", "ts": 1796614224.1266718}
+{"bot": "colobot3", "sid": 1, "ev": "login_ok", "ts": 1796614224.8740551}
+{"bot": "colobot4", "sid": 1, "ev": "connected", "ts": 1796614225.6316996}
+{"bot": "colobot4", "sid": 1, "ev": "login_ok", "ts": 1796614225.7429838}
+{"bot": "colobot3", "sid": 1, "ev": "play", "ts": 1796614226.0323002}
+{"bot": "colobot4", "sid": 1, "ev": "play", "ts": 1796614226.7995968}
+{"bot": "colobot1", "sid": 1, "ev": "closed_stats", "ka_rx": 212546, "ka_tx": 212545, "pkts": 878389, "top": [[85, 313513], [54, 229933], [103, 217035], [55, 59634], [119, 22598], [101, 7677]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796622325.514076}
+{"bot": "colobot1", "sid": 1, "ev": "closed", "detail": "ConnectionResetError: [Errno 104] Connection reset by peer [stage=play, line 252 in send]", "ts": 1796622325.5146754}
+{"bot": "colobot3", "sid": 1, "ev": "closed_stats", "ka_rx": 209014, "ka_tx": 209014, "pkts": 994952, "top": [[85, 381056], [54, 244626], [103, 223899], [55, 91346], [119, 22684], [8, 7250]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796622325.5194216}
+{"bot": "colobot3", "sid": 1, "ev": "closed", "detail": "ConnectionResetError: [Errno 104] Connection reset by peer [stage=play, line 263 in recv_packet]", "ts": 1796622325.5195649}
+{"bot": "colobot4", "sid": 1, "ev": "closed_stats", "ka_rx": 208908, "ka_tx": 208908, "pkts": 992637, "top": [[85, 380145], [54, 244128], [103, 223351], [55, 91108], [119, 22631], [8, 7236]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796622325.6955423}
+{"bot": "colobot4", "sid": 1, "ev": "closed", "detail": "ConnectionResetError: [Errno 104] Connection reset by peer [stage=play, line 263 in recv_packet]", "ts": 1796622325.6957054}
+{"bot": "colobot1", "sid": 2, "ev": "connected", "ts": 1796622328.5166328}
+{"bot": "colobot1", "sid": 2, "ev": "login_ok", "ts": 1796622328.5197284}
+{"bot": "colobot3", "sid": 2, "ev": "connected", "ts": 1796622328.5214562}
+{"bot": "colobot3", "sid": 2, "ev": "login_ok", "ts": 1796622328.524712}
+{"bot": "colobot1", "sid": 2, "ev": "play", "ts": 1796622328.6003952}
+{"bot": "colobot4", "sid": 2, "ev": "connected", "ts": 1796622328.6967852}
+{"bot": "colobot4", "sid": 2, "ev": "login_ok", "ts": 1796622328.6987789}
+{"bot": "colobot4", "sid": 2, "ev": "play", "ts": 1796622328.726154}
+{"bot": "colobot3", "sid": 2, "ev": "play", "ts": 1796622329.2158642}
+{"bot": "colobot2", "sid": 1, "ev": "closed_stats", "ka_rx": 221096, "ka_tx": 221095, "pkts": 1194743, "top": [[85, 463045], [54, 289315], [103, 266773], [55, 111036], [119, 27370], [8, 8367]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796623835.5315464}
+{"bot": "colobot2", "sid": 1, "ev": "closed", "detail": "ConnectionResetError: [Errno 104] Connection reset by peer [stage=play, line 252 in send]", "ts": 1796623835.531885}
+{"bot": "colobot4", "sid": 2, "ev": "closed_stats", "ka_rx": 12339, "ka_tx": 12338, "pkts": 207602, "top": [[85, 88146], [54, 45940], [103, 43221], [55, 19577], [119, 4659], [35, 1430]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796623836.064541}
+{"bot": "colobot4", "sid": 2, "ev": "closed", "detail": "ConnectionResetError: [Errno 104] Connection reset by peer [stage=play, line 252 in send]", "ts": 1796623836.0647585}
+{"bot": "colobot1", "sid": 2, "ev": "closed_stats", "ka_rx": 12211, "ka_tx": 12210, "pkts": 206748, "top": [[85, 87813], [54, 45774], [103, 42984], [55, 19473], [119, 4648], [35, 1430]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796623836.0832784}
+{"bot": "colobot1", "sid": 2, "ev": "closed", "detail": "ConnectionResetError: [Errno 104] Connection reset by peer [stage=play, line 252 in send]", "ts": 1796623836.0837402}
+{"bot": "colobot3", "sid": 2, "ev": "closed_stats", "ka_rx": 12157, "ka_tx": 12156, "pkts": 206251, "top": [[85, 87633], [54, 45669], [103, 42854], [55, 19410], [119, 4637], [35, 1430]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796623836.3352003}
+{"bot": "colobot3", "sid": 2, "ev": "closed", "detail": "ConnectionResetError: [Errno 104] Connection reset by peer [stage=play, line 252 in send]", "ts": 1796623836.3356688}
+{"bot": "colobot2", "sid": 2, "ev": "connected", "ts": 1796623838.5335474}
+{"bot": "colobot2", "sid": 2, "ev": "login_ok", "ts": 1796623838.5365179}
+{"bot": "colobot2", "sid": 2, "ev": "play", "ts": 1796623838.570115}
+{"bot": "colobot4", "sid": 3, "ev": "connected", "ts": 1796623839.0666673}
+{"bot": "colobot4", "sid": 3, "ev": "login_ok", "ts": 1796623839.0697265}
+{"bot": "colobot1", "sid": 3, "ev": "connected", "ts": 1796623839.085511}
+{"bot": "colobot1", "sid": 3, "ev": "login_ok", "ts": 1796623839.0999928}
+{"bot": "colobot4", "sid": 3, "ev": "play", "ts": 1796623839.1116133}
+{"bot": "colobot1", "sid": 3, "ev": "play", "ts": 1796623839.1471167}
+{"bot": "colobot3", "sid": 3, "ev": "connected", "ts": 1796623839.3371}
+{"bot": "colobot3", "sid": 3, "ev": "login_ok", "ts": 1796623839.3405027}
+{"bot": "colobot3", "sid": 3, "ev": "play", "ts": 1796623839.3700902}
+{"bot": "colobot1", "sid": 3, "ev": "closed_stats", "ka_rx": 172, "ka_tx": 172, "pkts": 409957, "top": [[85, 163819], [54, 98695], [103, 92194], [55, 34013], [119, 9019], [35, 2908]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796627499.200907}
+{"bot": "colobot2", "sid": 2, "ev": "closed_stats", "ka_rx": 172, "ka_tx": 172, "pkts": 341551, "top": [[85, 148641], [54, 74325], [103, 67879], [55, 30566], [119, 9019], [35, 2789]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796627499.2662616}
+{"bot": "colobot4", "sid": 3, "ev": "closed_stats", "ka_rx": 172, "ka_tx": 172, "pkts": 341377, "top": [[85, 148483], [54, 74316], [103, 67876], [55, 30564], [119, 9019], [35, 2789]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796627499.266552}
+{"bot": "colobot3", "sid": 3, "ev": "closed_stats", "ka_rx": 171, "ka_tx": 171, "pkts": 409866, "top": [[85, 163770], [54, 98679], [103, 92182], [55, 34010], [119, 9018], [35, 2908]], "learned": "known-packs reply id 0x07 (confirmed), keepalive reply id 0x1c (confirmed)", "ts": 1796627499.6295626}

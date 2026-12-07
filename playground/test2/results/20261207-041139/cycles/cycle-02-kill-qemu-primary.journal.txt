@@ -1,0 +1,11 @@
+##### 192.168.35.104
+1796617165.607068 ezlab.min4 python3[431]: 2026-12-07T05:19:25 auto-detected role: secondary
+1796617165.607068 ezlab.min4 python3[431]: 2026-12-07T05:19:25 PRIMARY QEMU DOWN: peer QMP port 4445 refused for 1.5s while the host answers -> promoting this secondary
+1796617165.960071 ezlab.min4 python3[431]: 2026-12-07T05:19:25 recovery complete in 0.353s; guest now served by this host
+1796617173.399633 ezlab.min4 python3[430]: 2026-12-07T05:19:33 pair not healthy (primary=completed secondary=None); check 1
+1796617188.405972 ezlab.min4 python3[430]: 2026-12-07T05:19:48 pair not healthy (primary=completed secondary=None); check 2
+1796617188.698170 ezlab.min4 python3[430]: 2026-12-07T05:19:48 re-forming COLO pair in place (survivor=primary)
+1796617244.757105 ezlab.min4 python3[430]: 2026-12-07T05:20:44 re-formed pair in 56.1s
+
+##### 192.168.35.105
+-- No entries --

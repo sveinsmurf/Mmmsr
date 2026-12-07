@@ -1,0 +1,18 @@
+##### 192.168.35.104
+1796621919.901507 ezlab.min4 systemd[1]: Started COLO state agent (local QMP read-only HTTP endpoint).
+1796621919.903227 ezlab.min4 systemd[1]: Started COLO auto-rejoin daemon.
+1796621919.905647 ezlab.min4 systemd[1]: Started COLO failover watchdog.
+1796621920.084868 ezlab.min4 python3[435]: 2026-12-07T06:38:40 rejoin daemon started: peer=192.168.35.105 primary=192.168.35.104:4444 secondary=192.168.35.105:4445 interval=15.0s
+1796621920.088995 ezlab.min4 python3[436]: 2026-12-07T06:38:40 watchdog started: role=auto peer_lan=192.168.35.105 nic=eno1 local-qmp=4444 poll=0.02s ping=0.1s confirm=1
+1796621920.145208 ezlab.min4 python3[434]: colo-agent 104 on 0.0.0.0:9100 (qmp 4444)
+1796621951.720993 ezlab.min4 python3[435]: 2026-12-07T06:39:11 pair not healthy (primary=None secondary=completed); check 1
+1796621966.729568 ezlab.min4 python3[435]: 2026-12-07T06:39:26 pair not healthy (primary=None secondary=completed); check 2
+1796621967.070501 ezlab.min4 python3[435]: 2026-12-07T06:39:27 re-forming COLO pair in place (survivor=secondary)
+1796622025.127246 ezlab.min4 python3[435]: 2026-12-07T06:40:25 re-formed pair in 58.1s
+
+##### 192.168.35.105
+1796621862.516668 ezlab.min5 python3[434]: 2026-12-07T06:37:42 auto-detected role: primary
+1796621862.516668 ezlab.min5 python3[434]: 2026-12-07T06:37:42 SECONDARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> resuming this primary
+1796621862.525047 ezlab.min5 python3[434]: 2026-12-07T06:37:42 reset 0 socket(s) to 192.168.35.104: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796621862.535707 ezlab.min5 python3[434]: 2026-12-07T06:37:42 reset 4 socket(s) to 10.0.0.1: 'Netid State Recv-Q Send-Q Local Address:Port  Peer Address:Port\ntcp   ESTAB 0      0           10.0.0.2:60470     10.0.0.1:distinct\ntcp   ESTAB 0      0           10.0.0.2:9004      10.0.0.1:54416\ntcp   ESTAB 0      0           10.0.0.2:9003      10.0.0.1:49622\ntcp   ESTAB 0      0           10.0.0.2:51560     10.0.0.1:distinct32'
+1796621862.848342 ezlab.min5 python3[434]: 2026-12-07T06:37:42 primary failover complete in 0.332s; guest now served by this host

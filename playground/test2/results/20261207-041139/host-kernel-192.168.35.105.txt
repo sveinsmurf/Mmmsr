@@ -1,0 +1,16 @@
+1796618372.766461 ezlab.min5 kernel: ata1: SATA max UDMA/133 abar m2048@0xf7c36000 port 0xf7c36100 irq 24 lpm-pol 3
+1796618372.766473 ezlab.min5 kernel: ata2: DUMMY
+1796618372.766485 ezlab.min5 kernel: ata3: DUMMY
+1796618372.766495 ezlab.min5 kernel: ata4: DUMMY
+1796618372.766506 ezlab.min5 kernel: ata5: DUMMY
+1796618372.766519 ezlab.min5 kernel: ata6: DUMMY
+1796618372.775232 ezlab.min5 kernel: ata1: SATA link up 6.0 Gbps (SStatus 133 SControl 300)
+1796618372.775247 ezlab.min5 kernel: ata1.00: ACPI cmd f5/00:00:00:00:00:00(SECURITY FREEZE LOCK) filtered out
+1796618372.775259 ezlab.min5 kernel: ata1.00: ACPI cmd b1/c1:00:00:00:00:00(DEVICE CONFIGURATION OVERLAY) filtered out
+1796618372.775271 ezlab.min5 kernel: ata1.00: ATA-9: VK0080GEYJN, 4IWTHPG1, max UDMA/100
+1796618372.775282 ezlab.min5 kernel: ata1.00: 156301488 sectors, multi 1: LBA48 NCQ (depth 32)
+1796618372.775293 ezlab.min5 kernel: ata1.00: ACPI cmd f5/00:00:00:00:00:00(SECURITY FREEZE LOCK) filtered out
+1796618372.775304 ezlab.min5 kernel: ata1.00: ACPI cmd b1/c1:00:00:00:00:00(DEVICE CONFIGURATION OVERLAY) filtered out
+1796618372.775315 ezlab.min5 kernel: ata1.00: configured for UDMA/100
+1796622296.751429 ezlab.min5 kernel: qemu-system-x86[15436]: segfault at 90 ip 00005619d3e42561 sp 00007fa31cedcf20 error 4 in qemu-system-x86_64[8de561,5619d3701000+779000] likely on CPU 2 (core 0, socket 0)
+1796623802.911390 ezlab.min5 kernel: qemu-system-x86[25856]: segfault at 90 ip 000055825e8ca561 sp 00007f3c7a878f20 error 4 in qemu-system-x86_64[8de561,55825e189000+779000] likely on CPU 2 (core 0, socket 0)

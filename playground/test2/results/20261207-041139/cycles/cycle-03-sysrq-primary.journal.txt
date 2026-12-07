@@ -1,0 +1,16 @@
+##### 192.168.35.104
+1796617756.981818 ezlab.min4 systemd[1]: Started COLO state agent (local QMP read-only HTTP endpoint).
+1796617756.983194 ezlab.min4 systemd[1]: Started COLO auto-rejoin daemon.
+1796617756.985367 ezlab.min4 systemd[1]: Started COLO failover watchdog.
+1796617757.172745 ezlab.min4 python3[434]: 2026-12-07T05:29:17 rejoin daemon started: peer=192.168.35.105 primary=192.168.35.104:4444 secondary=192.168.35.105:4445 interval=15.0s
+1796617757.176275 ezlab.min4 python3[435]: 2026-12-07T05:29:17 watchdog started: role=auto peer_lan=192.168.35.105 nic=eno1 local-qmp=4444 poll=0.02s ping=0.1s confirm=1
+1796617757.210104 ezlab.min4 python3[433]: colo-agent 104 on 0.0.0.0:9100 (qmp 4444)
+1796617788.603161 ezlab.min4 python3[434]: 2026-12-07T05:29:48 pair not healthy (primary=None secondary=completed); check 1
+1796617803.613302 ezlab.min4 python3[434]: 2026-12-07T05:30:03 pair not healthy (primary=None secondary=completed); check 2
+1796617803.965648 ezlab.min4 python3[434]: 2026-12-07T05:30:03 re-forming COLO pair in place (survivor=secondary)
+1796617859.859944 ezlab.min4 python3[434]: 2026-12-07T05:30:59 re-formed pair in 55.9s
+
+##### 192.168.35.105
+1796617700.364814 ezlab.min5 python3[431]: 2026-12-07T05:28:20 auto-detected role: secondary
+1796617700.364814 ezlab.min5 python3[431]: 2026-12-07T05:28:20 PRIMARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> promoting this secondary
+1796617700.710289 ezlab.min5 python3[431]: 2026-12-07T05:28:20 promotion complete in 0.345s; guest now served by this host

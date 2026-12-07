@@ -1,0 +1,40 @@
+1796616638.224862 ezlab.min5 python3[431]: 2026-12-07T05:10:38 auto-detected role: primary
+1796616638.224862 ezlab.min5 python3[431]: 2026-12-07T05:10:38 SECONDARY QEMU DOWN: peer QMP port 4444 refused for 1.5s while the host answers -> resuming this primary
+1796616638.233159 ezlab.min5 python3[431]: 2026-12-07T05:10:38 reset 0 socket(s) to 192.168.35.104: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796616638.241528 ezlab.min5 python3[431]: 2026-12-07T05:10:38 reset 0 socket(s) to 10.0.0.1: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796616638.557118 ezlab.min5 python3[431]: 2026-12-07T05:10:38 recovery complete in 0.332s; guest now served by this host
+1796617700.364814 ezlab.min5 python3[431]: 2026-12-07T05:28:20 auto-detected role: secondary
+1796617700.364814 ezlab.min5 python3[431]: 2026-12-07T05:28:20 PRIMARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> promoting this secondary
+1796617700.710289 ezlab.min5 python3[431]: 2026-12-07T05:28:20 promotion complete in 0.345s; guest now served by this host
+-- Boot ea365e057c274699b4a7a73eb11c242c --
+1796618377.932919 ezlab.min5 systemd[1]: Started COLO failover watchdog.
+1796618378.124497 ezlab.min5 python3[434]: 2026-12-07T05:39:38 watchdog started: role=auto peer_lan=192.168.35.104 nic=eno1 local-qmp=4445 poll=0.02s ping=0.1s confirm=1
+1796618935.143648 ezlab.min5 python3[434]: 2026-12-07T05:48:55 auto-detected role: secondary
+1796618935.143648 ezlab.min5 python3[434]: 2026-12-07T05:48:55 PRIMARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> promoting this secondary
+1796618935.502160 ezlab.min5 python3[434]: 2026-12-07T05:48:55 promotion complete in 0.358s; guest now served by this host
+1796619554.082205 ezlab.min5 python3[434]: 2026-12-07T05:59:14 auto-detected role: primary
+1796619554.082205 ezlab.min5 python3[434]: 2026-12-07T05:59:14 SECONDARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> resuming this primary
+1796619554.132221 ezlab.min5 python3[434]: 2026-12-07T05:59:14 reset 0 socket(s) to 192.168.35.104: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796619554.140285 ezlab.min5 python3[434]: 2026-12-07T05:59:14 reset 1 socket(s) to 10.0.0.1: 'Netid State    Recv-Q Send-Q Local Address:Port  Peer Address:Port\ntcp   SYN-SENT 0      1           10.0.0.2:45698     10.0.0.1:distinct'
+1796619554.455344 ezlab.min5 python3[434]: 2026-12-07T05:59:14 primary failover complete in 0.373s; guest now served by this host
+1796620169.862009 ezlab.min5 python3[434]: 2026-12-07T06:09:29 auto-detected role: primary
+1796620169.862009 ezlab.min5 python3[434]: 2026-12-07T06:09:29 SECONDARY QEMU DOWN: peer QMP port 4444 refused for 1.5s while the host answers -> resuming this primary
+1796620169.868480 ezlab.min5 python3[434]: 2026-12-07T06:09:29 reset 0 socket(s) to 192.168.35.104: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796620169.880153 ezlab.min5 python3[434]: 2026-12-07T06:09:29 reset 2 socket(s) to 10.0.0.1: 'Netid State      Recv-Q Send-Q Local Address:Port  Peer Address:Port\ntcp   CLOSE-WAIT 1      0           10.0.0.2:9003      10.0.0.1:55100\ntcp   CLOSE-WAIT 1      0           10.0.0.2:35314     10.0.0.1:distinct'
+1796620170.198633 ezlab.min5 python3[434]: 2026-12-07T06:09:30 recovery complete in 0.336s; guest now served by this host
+1796621245.157028 ezlab.min5 python3[434]: 2026-12-07T06:27:25 auto-detected role: secondary
+1796621245.157028 ezlab.min5 python3[434]: 2026-12-07T06:27:25 PRIMARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> promoting this secondary
+1796621245.511813 ezlab.min5 python3[434]: 2026-12-07T06:27:25 promotion complete in 0.355s; guest now served by this host
+1796621862.516668 ezlab.min5 python3[434]: 2026-12-07T06:37:42 auto-detected role: primary
+1796621862.516668 ezlab.min5 python3[434]: 2026-12-07T06:37:42 SECONDARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> resuming this primary
+1796621862.525047 ezlab.min5 python3[434]: 2026-12-07T06:37:42 reset 0 socket(s) to 192.168.35.104: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796621862.535707 ezlab.min5 python3[434]: 2026-12-07T06:37:42 reset 4 socket(s) to 10.0.0.1: 'Netid State Recv-Q Send-Q Local Address:Port  Peer Address:Port\ntcp   ESTAB 0      0           10.0.0.2:60470     10.0.0.1:distinct\ntcp   ESTAB 0      0           10.0.0.2:9004      10.0.0.1:54416\ntcp   ESTAB 0      0           10.0.0.2:9003      10.0.0.1:49622\ntcp   ESTAB 0      0           10.0.0.2:51560     10.0.0.1:distinct32'
+1796621862.848342 ezlab.min5 python3[434]: 2026-12-07T06:37:42 primary failover complete in 0.332s; guest now served by this host
+1796622483.819731 ezlab.min5 python3[434]: 2026-12-07T06:48:03 auto-detected role: secondary
+1796622483.819731 ezlab.min5 python3[434]: 2026-12-07T06:48:03 PRIMARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> promoting this secondary
+1796622484.188313 ezlab.min5 python3[434]: 2026-12-07T06:48:04 promotion complete in 0.368s; guest now served by this host
+1796623102.431377 ezlab.min5 python3[434]: 2026-12-07T06:58:22 auto-detected role: primary
+1796623102.431981 ezlab.min5 python3[434]: 2026-12-07T06:58:22 SECONDARY DOWN: direct-link carrier down and peer host ICMP-dead x1 -> resuming this primary
+1796623102.439185 ezlab.min5 python3[434]: 2026-12-07T06:58:22 reset 0 socket(s) to 192.168.35.104: 'Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port'
+1796623102.448366 ezlab.min5 python3[434]: 2026-12-07T06:58:22 reset 1 socket(s) to 10.0.0.1: 'Netid State    Recv-Q Send-Q Local Address:Port  Peer Address:Port\ntcp   SYN-SENT 0      1           10.0.0.2:45924     10.0.0.1:distinct'
+1796623102.758357 ezlab.min5 python3[434]: 2026-12-07T06:58:22 primary failover complete in 0.327s; guest now served by this host

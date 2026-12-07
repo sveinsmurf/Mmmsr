@@ -1,0 +1,10 @@
+{"label": "io1", "test": "T1_fsync4k", "run": 1, "iops": 34.53333333333333, "fsync_mean_ms": 19.594742000959094, "fsync_p95_ms": 29.540605999500258, "fsync_p99_ms": 39.20764600024995, "fsync_max_ms": 57.185128000128316, "n": 1036, "tool": "python-fallback", "ts": 1796614041.9272215}
+{"label": "io1", "test": "T1_fsync4k", "run": 2, "iops": 51.9, "fsync_mean_ms": 17.45714777070582, "fsync_p95_ms": 28.702032000182953, "fsync_p99_ms": 36.29049000028317, "fsync_max_ms": 153.19062900016434, "n": 1557, "tool": "python-fallback", "ts": 1796614080.351197}
+{"label": "io1", "test": "T1_fsync4k", "run": 3, "iops": 57.8, "fsync_mean_ms": 17.22178645616496, "fsync_p95_ms": 26.182494999375194, "fsync_p99_ms": 34.89920499941945, "fsync_max_ms": 111.0113229997296, "n": 1734, "tool": "python-fallback", "ts": 1796614122.4076526}
+{"label": "io1", "test": "T2_dd", "run": 1, "mb_s": 57.6, "rc": 0, "raw": "536870912 bytes (537 MB, 512 MiB) copied, 9.31461 s, 57.6 MB/s", "ts": 1796614134.4838378}
+{"label": "io1", "test": "T2_dd", "run": 2, "mb_s": 61.0, "rc": 0, "raw": "536870912 bytes (537 MB, 512 MiB) copied, 8.80577 s, 61.0 MB/s", "ts": 1796614146.1132395}
+{"label": "io2", "test": "T1_fsync4k", "run": 1, "iops": 63.56666666666667, "fsync_mean_ms": 15.62918311276015, "fsync_p95_ms": 27.363033999790787, "fsync_p99_ms": 35.58653100117226, "fsync_max_ms": 132.7094459993532, "n": 1907, "tool": "python-fallback", "ts": 1796623780.8076215}
+{"label": "io2", "test": "T1_fsync4k", "run": 2, "iops": 1.1, "fsync_mean_ms": 14.250634999839487, "fsync_p95_ms": 29.808837000018684, "fsync_p99_ms": 32.27531699849351, "fsync_max_ms": 32.27531699849351, "n": 33, "tool": "python-fallback", "ts": 1796623786.2849789}
+{"label": "io2", "test": "T1_fsync4k", "run": 3, "error": "bash: line 1: fio: command not found\n", "ts": 1796623818.0759137}
+{"label": "io2", "test": "T2_dd", "run": 1, "mb_s": 77.3, "rc": 0, "raw": "536870912 bytes (537 MB, 512 MiB) copied, 6.94562 s, 77.3 MB/s", "ts": 1796623831.5117054}
+{"label": "io2", "test": "T2_dd", "run": 2, "mb_s": 69.1, "rc": 0, "raw": "536870912 bytes (537 MB, 512 MiB) copied, 7.76885 s, 69.1 MB/s", "ts": 1796623839.4930696}
