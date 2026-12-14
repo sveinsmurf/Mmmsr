@@ -1,0 +1,8 @@
+[Unit]
+Description=COLO proactive role rotation (primary memory leak guard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/server/colo-rotate.py

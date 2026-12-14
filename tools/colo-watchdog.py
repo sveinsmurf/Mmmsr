@@ -19,12 +19,20 @@ holds:
 Detection uses signals that do not depend on the peer's QEMU main loop:
 
   * the direct-link NIC carrier (/sys/class/net/<nic>/carrier), which drops the
-    instant the peer's NIC powers off, and
-  * kernel-level ICMP to the peer host on the LAN.
+    instant the peer's NIC powers off,
+  * kernel-level ICMP to the peer host on the LAN / direct link, and
+  * a TCP probe of the peer's QMP port over BOTH the LAN and the direct link
+    (see peer_qmp_state_both): a refusal on either path while the host answers
+    means its QEMU died; a timeout on both paths for --qemu-timeout-after
+    seconds while ICMP still answers means the host kernel is alive but its
+    TCP stack is no longer answering SYNs (the Dec 2026 memory-exhaustion
+    hang, where no RST ever came). The second case recovers too.
 
-The peer is declared dead only when the carrier is down AND the peer stops
-answering ICMP. A lone cable pull, a QEMU restart, or a hung QMP leaves the host
-answering ICMP and is ignored, so a false promotion (split-brain) cannot happen.
+The peer is declared dead when the carrier is down AND the peer stops
+answering ICMP, when its QMP refuses on a path the host answers on, or when
+its QMP times out on both paths while ICMP answers. A lone cable pull or a
+brief QEMU restart is ignored, so a false promotion (split-brain) cannot
+happen from a transient.
 
 The loop never exits on a transient error, and recovery is idempotent and gated
 on this host's QEMU actually being in COLO mode.
@@ -109,8 +117,10 @@ def peer_qmp_state(host, port, timeout=0.3):
     "refused" means the peer host answered with a TCP reset, i.e. the host is up
     but no QEMU is listening any more. A timeout or an unreachable network is
     "unknown": that is a dead host or a dead link, which the carrier/ICMP check
-    in main() already owns. A hung QEMU still accepts the connection (the kernel
-    does that), so it reads as "up" here and is deliberately left alone.
+    in main() already owns -- unless it persists on every path while ICMP
+    still answers, which main() treats as a hung host (see
+    peer_qmp_state_both). A merely hung QEMU whose kernel still completes
+    TCP handshakes reads as "up" here and is deliberately left alone.
     """
     try:
         sock = socket.create_connection((host, port), timeout=timeout)
@@ -123,6 +133,23 @@ def peer_qmp_state(host, port, timeout=0.3):
     except OSError:
         pass
     return "up"
+
+
+def peer_qmp_state_both(lan_host, direct_host, port, timeout=0.3):
+    """Probe the peer's QMP over LAN and (if set) the direct link.
+
+    "up" if either path connects, "refused" if either path is refused (the
+    peer kernel answered with a reset on that path, so the host is up and
+    its QEMU is gone -- even if the other path cannot be reached, e.g. its
+    LAN NIC is down), otherwise "unknown" (timed out on every path).
+    """
+    hosts = [host for host in dict.fromkeys((lan_host, direct_host)) if host]
+    states = [peer_qmp_state(host, port, timeout=timeout) for host in hosts]
+    if "up" in states:
+        return "up"
+    if "refused" in states:
+        return "refused"
+    return "unknown"
 
 
 def recover_peer_qemu_down(args, reason):
@@ -383,6 +410,11 @@ def main(argv=None):
     parser.add_argument("--qemu-dead-after", type=float, default=1.5,
                         help="seconds the peer QMP port must stay refused before "
                              "recovering (default: 1.5)")
+    parser.add_argument("--qemu-timeout-after", type=float, default=30.0,
+                        help="seconds the peer QMP port must stay unreachable on "
+                             "BOTH the LAN and direct paths, while the peer still "
+                             "answers ICMP, before recovering (hung/OOM host "
+                             "whose kernel silently drops SYNs; default: 30)")
     parser.add_argument("--probe-interval", type=float, default=0.5,
                         help="seconds between peer QMP probes (default: 0.5)")
     args = parser.parse_args(argv)
@@ -393,6 +425,7 @@ def main(argv=None):
     misses = 0
     recovered = False
     refused_since = None   # when the peer's QMP port started refusing connections
+    timeout_since = None   # when the peer's QMP started timing out on all paths
     last_probe = 0.0
     retry_at = 0.0
     handled_peer = False   # peer already dealt with; cleared when its QMP is back
@@ -407,17 +440,21 @@ def main(argv=None):
             if args.peer_qmp is not None:
                 if os.path.exists(args.maintenance_file):
                     refused_since = None
+                    timeout_since = None
                 elif time.time() - last_probe >= args.probe_interval:
                     now = time.time()
                     last_probe = now
-                    qmp_state = peer_qmp_state(args.peer_lan, args.peer_qmp)
+                    qmp_state = peer_qmp_state_both(
+                        args.peer_lan, args.peer_direct, args.peer_qmp)
                     if args.debug:
                         log(f"debug: peer qmp {qmp_state} refused_since={refused_since} "
-                            f"handled={handled_peer}")
+                            f"timeout_since={timeout_since} handled={handled_peer}")
                     if qmp_state == "up":
                         refused_since = None
+                        timeout_since = None
                         handled_peer = False
                     elif qmp_state == "refused":
+                        timeout_since = None
                         if refused_since is None:
                             refused_since = now
                         elif (not handled_peer and now >= retry_at
@@ -429,7 +466,31 @@ def main(argv=None):
                             else:
                                 retry_at = time.time() + 5.0
                     else:
+                        # Unreachable on LAN and direct alike. If the peer
+                        # kernel still answers ICMP (prefer the direct link,
+                        # which does not depend on the peer's LAN NIC), its
+                        # TCP stack is dropping SYNs silently -- e.g. the
+                        # host is memory-exhausted by a ballooned QEMU, so
+                        # no RST ever comes and the refused check above can
+                        # never fire. Recover after a sustained timeout.
+                        # If ICMP is dead too, this is a power/link loss,
+                        # which the carrier check below already owns.
                         refused_since = None
+                        icmp_host = args.peer_direct or args.peer_lan
+                        if not icmp_alive(icmp_host, 1):
+                            timeout_since = None
+                        elif timeout_since is None:
+                            timeout_since = now
+                        elif (not handled_peer and now >= retry_at
+                              and now - timeout_since >= args.qemu_timeout_after):
+                            reason = (f"peer QMP port {args.peer_qmp} unreachable on "
+                                      f"LAN and direct for "
+                                      f"{now - timeout_since:.1f}s while the host "
+                                      f"answers ICMP (hung host, silent SYNs)")
+                            if recover_peer_qemu_down(args, reason):
+                                handled_peer = True
+                            else:
+                                retry_at = time.time() + 5.0
 
             if os.path.exists(args.maintenance_file):
                 misses = 0

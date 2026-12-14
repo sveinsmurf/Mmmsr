@@ -199,17 +199,39 @@ role the host currently holds, which the watchdog auto-detects from QMP:
   QEMU's main loop and QMP stops answering), detach the NBD child, delete the
   `colo-compare`/filter objects, send `x-colo-lost-heartbeat`, then `cont`.
 
-Detection uses two signals that do not depend on the peer's QEMU main loop:
+Detection uses signals that do not depend on the peer's QEMU main loop:
 
 - the direct-link NIC carrier (`/sys/class/net/eno1/carrier`), which drops the
-  instant the peer's NIC powers off, and
-- kernel-level ICMP to the peer host on the LAN.
+  instant the peer's NIC powers off,
+- kernel-level ICMP to the peer host on the LAN / direct link, and
+- a TCP probe of the peer's QMP port over **both** the LAN and the direct link
+  (`peer_qmp_state_both`): a refusal on either path while the host answers
+  means its QEMU died; a timeout on both paths for `--qemu-timeout-after`
+  (default 30 s) while ICMP still answers means the host kernel is alive but
+  its TCP stack is silently dropping SYNs.
 
-The peer is declared dead only when the carrier is down **and** the peer stops
-answering ICMP. A lone cable pull, a QEMU restart, or a hung QMP leaves the host
-answering ICMP and is ignored, so a false promotion (split-brain) cannot happen.
-After recovering, the watchdog stays quiet until the peer returns (so a primary
-that still reports `colo` after failover is not re-processed on every poll).
+The peer is declared dead when the carrier is down **and** the peer stops
+answering ICMP, when its QMP refuses on a path the host answers on, or on the
+sustained both-path QMP timeout above. A lone cable pull or a brief QEMU
+restart is ignored, so a false promotion (split-brain) cannot happen from a
+transient. After recovering, the watchdog stays quiet until the peer returns
+(so a primary that still reports `colo` after failover is not re-processed on
+every poll).
+
+> Why the timeout case exists (2026-12-11): `.104`'s primary QEMU ballooned to
+> ~7.6 GB RSS on a 7.5 GB host and OOM-died/hung around 11:17. The host kernel
+> still answered ICMP/ARP on the direct link, but new TCP SYNs (SSH, QMP,
+> agent) were silently dropped -- no RST ever came back -- and the LAN
+> (USB NIC/`br0`) stopped answering ARP. The old watchdog only probed QMP over
+> the LAN and treated a timeout as "unknown", so `.105` neither promoted its
+> secondary nor could `.104` be administered over the direct link; only a
+> power pull recovered it. Cross-access is now explicit on both hosts:
+> `ssh peer-direct` / `ssh peer-lan` (server user), `colo-peer-direct` /
+> `colo-peer-lan` in `/etc/hosts`, IP forwarding on (`/etc/sysctl.d/99-colo-
+> forward.conf`), a 2 GB swapfile, and `OOMScoreAdjust=-500` drop-ins for
+> `sshd`/`systemd-journald` so the kernel OOM-kills the ballooning QEMU
+> instead of starving journald/sshd. From the workstation,
+> `ssh colo104-direct` jumps via `.105` to `10.0.0.1`.
 
 Role detection uses `query-colo-status`, not `query-status.running`. A healthy
 COLO secondary is *paused* while it waits for the primary's checkpoints, so
@@ -235,6 +257,26 @@ ssh server@192.168.35.105 'touch /tmp/colo-maintenance'
 ssh server@192.168.35.104 'rm -f /tmp/colo-maintenance'
 ssh server@192.168.35.105 'rm -f /tmp/colo-maintenance'
 ```
+
+### Proactive rotation (primary memory leak)
+
+The primary QEMU leaks ~240 bytes per dirty RAM page transferred at
+checkpoint (measured Dec 2026), ballooning from ~1.1 GB to the ~7.3 GB OOM
+kill in ~11 hours; the secondary's RSS is stable. Failover+rejoin recovered
+every cycle automatically (including the both-paths QMP-timeout promotion),
+but each cycle still ended in an OOM/hang, and coredumps accumulated
+(3.5 GB on `.104`, 2.6 GB on `.105` by Dec 14).
+
+`tools/colo-rotate.py` (deployed to `.104`, run by `colo-rotate.timer`
+every 15 minutes, units in `tools/colo-rotate.{service,timer}`) checks the
+current primary's VmRSS and, above `--threshold-mb` (default 3500 MiB),
+rotates roles in a controlled way: promote the secondary
+(`x-colo-lost-heartbeat`), stop the old primary, and let `colo-rejoin`
+rebuild it as a fresh secondary. The guest stays up throughout (verified
+2026-12-14: rotation at 6.7 GB, re-formed in 57 s, guest pinging the whole
+time). Coredump growth is capped on both hosts via
+`/etc/systemd/coredump.conf.d/99-colo.conf` (`StorageMax=200M`,
+`ProcessSizeMax=20M`).
 
 ## Automatic rejoin
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run COLO role rotation check every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+RandomizedDelaySec=120
+Persistent=true
+Unit=colo-rotate.service
+
+[Install]
+WantedBy=timers.target
